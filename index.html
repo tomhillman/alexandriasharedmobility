@@ -6,17 +6,48 @@
 <title>Alexandria Shared Mobility Explorer</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.heat/0.2.0/leaflet-heat.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f0f2f5; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f0f2f5;
+    display: flex; flex-direction: column; height: 100vh; }
   #header {
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
     color: white; padding: 18px 28px; display: flex; align-items: center; gap: 16px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2); flex: none;
   }
   #header h1 { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.3px; }
   #header p { font-size: 0.82rem; opacity: 0.7; margin-top: 2px; }
-  #map { width: 100%; height: calc(100vh - 64px); }
+  #map { width: 100%; flex: 1; min-height: 0; }
+
+  /* Compact header on small screens */
+  @media (max-width: 640px) {
+    #header { padding: 8px 14px; }
+    #header h1 { font-size: 1.0rem; letter-spacing: 0; }
+    #header p { display: none; }
+  }
+
+  /* Credits tab — a small caret tab on the right edge of the window. Opens
+     a credits popover (data sources); on small screens it also reveals the
+     Leaflet attribution, which is hidden there because it wraps to two
+     lines and buries the corner buttons. */
+  #attrib-tab {
+    position: fixed; right: 0; bottom: 90px; z-index: 1100;
+    width: 16px; height: 36px; display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,0.92); border-radius: 8px 0 0 8px;
+    box-shadow: -1px 1px 4px rgba(0,0,0,0.2); cursor: pointer;
+    font-size: 13px; color: #666; user-select: none;
+  }
+  #credits-pop {
+    display: none; position: fixed; right: 18px; bottom: 90px; z-index: 1100;
+    background: white; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+    padding: 8px 12px; font-size: 10.5px; color: #777; max-width: 260px; line-height: 1.5;
+  }
+  #credits-pop.open { display: block; }
+  @media (max-width: 640px) {
+    .leaflet-control-attribution { display: none; }
+    .leaflet-control-attribution.attrib-open { display: block; }
+  }
 
   .legend-box {
     background: white; border-radius: 10px;
@@ -33,8 +64,7 @@
   }
   .legend-section-header:first-child { border-top: none; }
   .legend-cat-chk { margin: 0 6px 0 0; accent-color: #1a1a2e; }
-  .legend-section-header .arrow { font-size: 10px; transition: transform 0.2s; }
-  .legend-section-header.collapsed .arrow { transform: rotate(-90deg); }
+  .legend-section-header .arrow { font-size: 12px; transition: none; }
   .legend-section-body { padding: 0 14px 6px; }
   .legend-section-body.hidden { display: none; }
   .legend-dot {
@@ -58,7 +88,7 @@
     border-radius: 20px; margin-bottom: 6px;
   }
   .tag-alex { background: #fee2e2; color: #b91c1c; }
-  .tag-regional { background: #dcfce7; color: #166534; }
+  .tag-regional { background: #f7a8a8; color: #6b1d1d; }
   .tag-building { background: #e0e7ff; color: #3730a3; }
   .tag-metro { background: #fef3c7; color: #92400e; }
   .tag-vre { background: #ede9fe; color: #5b21b6; }
@@ -78,14 +108,36 @@
     box-shadow: 0 2px 12px rgba(0,0,0,0.15); font-size: 12px; color: #555;
   }
 
+  /* Top loading bar — in-flow strip between header and map; indeterminate
+     sweep in the baby blue of the City of Alexandria seal (#009DDC).
+     Always 4px tall so showing/hiding never shifts the layout. */
+  #top-progress {
+    position: relative; height: 4px; flex: none; overflow: hidden;
+    background: transparent; pointer-events: none;
+  }
+  #top-progress.loading { background: rgba(0, 157, 220, 0.18); }
+  #top-progress .bar {
+    display: none; position: absolute; top: 0; bottom: 0; width: 30%;
+    background: #009DDC; border-radius: 2px;
+    animation: progress-sweep 1.1s ease-in-out infinite;
+  }
+  #top-progress.loading .bar { display: block; }
+  @keyframes progress-sweep {
+    0% { left: -30%; }
+    100% { left: 100%; }
+  }
+
   /* Analysis info panel */
   #analysis-panel {
-    display: none; position: absolute; bottom: 16px; right: 16px; z-index: 1000;
+    display: none; position: absolute; bottom: 21px; right: 6px; z-index: 1000;
     background: white; padding: 14px 18px; border-radius: 10px;
     box-shadow: 0 2px 12px rgba(0,0,0,0.15); font-size: 12px; max-width: 340px;
     max-height: 45vh; overflow-y: auto; line-height: 1.6;
   }
-  #analysis-panel h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; color: #1a1a2e; }
+  #analysis-panel h3 { font-size: 13px; font-weight: 700; margin-bottom: 6px; color: #1a1a2e; cursor: pointer; user-select: none; }
+  #analysis-panel.minimized { max-height: none; overflow: hidden; padding: 10px 18px; }
+  #analysis-panel.minimized > *:not(h3) { display: none; }
+  #analysis-panel.minimized h3 { margin-bottom: 0; }
   #analysis-panel .stat { margin: 3px 0; }
   #analysis-panel .stat-label { color: #666; }
   #analysis-panel .stat-value { font-weight: 600; color: #1a1a2e; }
@@ -96,13 +148,16 @@
 <div id="header">
   <div>
     <h1>Alexandria Shared Mobility Explorer</h1>
-    <p style="margin-top:2px;font-size:13px;color:#cbd5e1;font-weight:400;">An interactive tool for demand analysis &amp; network planning of bikeshare and shared scooter parking corrals</p>
+    <p style="margin-top:2px;font-size:13px;color:#cbd5e1;font-weight:400;">An interactive tool for demand analysis &amp; network planning for bikeshare and shared scooters</p>
   </div>
 </div>
 
+<div id="top-progress"><div class="bar"></div></div>
 <div id="building-loader">Loading major buildings...</div>
 <div id="analysis-panel"></div>
 <div id="map"></div>
+<div id="attrib-tab" title="Data sources &amp; credits">&#8249;</div>
+<div id="credits-pop">Source: City of Alexandria Open Data &middot; Census LEHD LODES 2022 &middot; CaBi GBFS + Trip Data (Jan&ndash;Dec 2025) &middot; Scooter routes: Populus public dashboard (2020&ndash;2026, edge traversals)</div>
 
 <script>
 // ── Utility: Haversine distance in meters ──
@@ -183,26 +238,109 @@ var analysisData = {
   equityFeatures: null,
   corralCentroids: null,
   popBlocks: null,
-  buildingUnits: null,
-  ready: 0,
-  needed: 7
+  buildingUnits: null
 };
 
-function checkAnalysisReady() {
-  analysisData.ready++;
-  if (analysisData.ready === analysisData.needed) {
-    runAllAnalyses();
-  }
+// ── Initial-load gate: one named promise per source; the Promise.all ──
+// below fires the analyses (B2 retired the old ready/needed counter).
+// Paged loaders resolve when their last page lands; double-resolve is a no-op.
+var _sourceResolve = {};
+var _sourcePromise = {};
+['buildingUnits', 'cityBoundary', 'equity', 'corrals', 'popBlocks',
+ 'ridership', 'stations', 'metro', 'lodes'].forEach(function(name) {
+  _sourcePromise[name] = new Promise(function(res) { _sourceResolve[name] = res; });
+});
+function sourceReady(name) {
+  console.log('[READY] ' + name + ' loaded');
+  _sourceResolve[name]();
 }
+
+// ── Top progress bar (refcounted: initial load + any lazy layer fetch) ──
+var _progressCount = 0;
+function progressShow() {
+  _progressCount++;
+  document.getElementById('top-progress').classList.add('loading');
+}
+function progressHide() {
+  _progressCount = Math.max(0, _progressCount - 1);
+  if (_progressCount === 0) document.getElementById('top-progress').classList.remove('loading');
+}
+progressShow(); // initial data load; released when the source gate fires
+
+Promise.all(Object.keys(_sourcePromise).map(function(k) { return _sourcePromise[k]; }))
+  .then(function() {
+    console.log('[READY] All data loaded, calling runAllAnalyses()');
+    progressHide();
+    runAllAnalyses();
+  });
 
 // ── Map setup ──
 var map = L.map('map', { zoomControl: false }).setView([38.818, -77.101], 13.5);
 L.control.zoom({ position: 'topright' }).addTo(map);
 
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+var baseLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
   attribution: '&copy; OpenStreetMap &copy; CARTO | Station data: Capital Bikeshare GBFS',
   maxZoom: 19
 }).addTo(map);
+// Satellite = one source at every zoom (no more per-jurisdiction patchwork).
+// Mapbox Satellite is what Populus shows; raster v4 tiles at 512px, so
+// Leaflet z23 == Mapbox GL z22, Populus's ceiling. Needs a (free) Mapbox
+// public token — paste it below and restrict it to the deployed URL in the
+// Mapbox dashboard. Until then: Esri World Imagery, also single-source
+// (native z20, upsampled above).
+var MAPBOX_TOKEN = '';  // public deploy uses Esri World Imagery; add a URL-restricted Mapbox token here for Mapbox Satellite
+var baseSat = MAPBOX_TOKEN
+  ? L.tileLayer('https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.jpg90?access_token=' + MAPBOX_TOKEN, {
+      attribution: 'Imagery &copy; Mapbox &copy; Maxar | Station data: Capital Bikeshare GBFS',
+      tileSize: 512, zoomOffset: -1, maxZoom: 23
+    })
+  : L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Imagery &copy; Esri, Maxar | Station data: Capital Bikeshare GBFS',
+      maxZoom: 23, maxNativeZoom: 20
+    });
+
+// Basemap toggle — sits beneath the zoom control (topright stacks downward)
+var basemapToggle = L.control({ position: 'topright' });
+basemapToggle.onAdd = function() {
+  var div = L.DomUtil.create('div', 'leaflet-bar');
+  var a = L.DomUtil.create('a', '', div);
+  a.href = '#';
+  a.id = 'basemap-toggle-btn';
+  a.title = 'Toggle satellite imagery';
+  a.setAttribute('role', 'button');
+  a.style.cssText = 'width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:#1a1a2e;';
+  // Feather-style stroke icons, matching the Layers button: globe = switch
+  // to satellite imagery, folded map = switch back to the street basemap
+  var ICON_GLOBE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
+  var ICON_MAP = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4-7 4z"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>';
+  a.innerHTML = ICON_GLOBE;
+  L.DomEvent.on(a, 'click', function(e) {
+    L.DomEvent.preventDefault(e);
+    if (map.hasLayer(baseSat)) {
+      // Street tiles end at z19; Leaflet doesn't clamp on layer swap, so
+      // returning from a deep satellite zoom must back the map out itself
+      if (map.getZoom() > baseLight.options.maxZoom) map.setZoom(baseLight.options.maxZoom);
+      map.removeLayer(baseSat); baseLight.addTo(map);
+      a.innerHTML = ICON_GLOBE;
+    } else {
+      map.removeLayer(baseLight); baseSat.addTo(map);
+      a.innerHTML = ICON_MAP;
+    }
+  });
+  L.DomEvent.disableClickPropagation(div);
+  return div;
+};
+basemapToggle.addTo(map);
+
+// Credits tab — toggles the sources popover; on small screens also reveals
+// the CSS-hidden Leaflet attribution
+document.getElementById('attrib-tab').addEventListener('click', function() {
+  var pop = document.getElementById('credits-pop');
+  var open = pop.classList.toggle('open');
+  this.innerHTML = open ? '&#8250;' : '&#8249;';
+  var el = document.querySelector('.leaflet-control-attribution');
+  if (el) el.classList.toggle('attrib-open', open);
+});
 
 // ── Marker helpers ──
 function dot(color, size) {
@@ -213,96 +351,374 @@ function dot(color, size) {
   });
 }
 
+// CaBi "cb" logo — white on transparent, embedded as data URL
+var CABI_LOGO = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAB4klEQVR4AexUPUvEQBBNRDsLwUItFLGxE6xE0EYL8So/fqdneRaihSLY2NhcJ4oIio2FjSDxvb3ZMNlMboN3QZCEeZmPfbPzbt04kfzx0wpoT+D/nECG5zcf1FhOALMzDveecV2MLCAcGuYxISMLSPGoIZdIU5VHw5EF6AkYvqPzOvFYBdQZGHIaE8C7AJyEA8M8KgCbfAHeXsINrJxkqR8h7kpsukoBaLwB+HlNqc4F1oBzgGtqaRAa9UOjNiDjbQpAQx9rmwDtFZfLGRPBrviSI7FURAF7moJNAeCvArQeNpxnQCCu9YkpXlfFCUSccR+NKgGOg+aOC+SFDcxfIcsFh17asRQfxe+Jz50pgJ1EzpKANQ0pRx16lqtIJQH8lQq3VY1WHX2nVn1YrSRAk6F8Q+eMMeQKcMZc8Cn+QHzBgfxeKKhkqAA00u48H8kT4i2Ads0XAaHT9AQ4/u/N1GNWglqX8Bkb6tu+jk2dYZNFgPYGzjYDhQuJlxw5y/ri/cX9Rs++cHJXOgGQ3BB4ZzlTAldM0zlJc4c6/zf08kKS+E+ZpQesTzIIURIQEtBYsHBd5yB2AJ4ehXxg7Z45sILYtKgAsytSxEAKmYFfi1CTRgTEhur1VkB7Ao2fgL5wVvwDAAD///Dli3EAAAAGSURBVAMAGc69QVDyacIAAAAASUVORK5CYII=';
+
+function cabiDot(color, size) {
+  var imgSize = Math.round(size * 0.7);
+  var bold = 'filter:drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white);';
+  return L.divIcon({
+    className: '',
+    html: '<div style="width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+color+';border:1px solid rgba(255,255,255,0.9);box-shadow:0 1px 4px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">' +
+      '<img src="'+CABI_LOGO+'" style="width:'+imgSize+'px;height:'+imgSize+'px;'+bold+'" /></div>',
+    iconSize: [size, size], iconAnchor: [size/2, size/2]
+  });
+}
+
 // ══════════════════════════════════════════════════════
 // BUILDING FOOTPRINTS (from Alexandria ArcGIS)
 // ══════════════════════════════════════════════════════
 
+var buildingRenderer = L.canvas({ padding: 0.5 });
 var buildingLayer = L.layerGroup();
-var buildingLoadAbort = null;
+var bldgSubLayers = {
+  'mixed-high': L.layerGroup(), 'mixed-low': L.layerGroup(),
+  'res-high': L.layerGroup(), 'res-low': L.layerGroup(),
+  'commercial': L.layerGroup(), 'retail': L.layerGroup(),
+  'hotel': L.layerGroup(), 'other': L.layerGroup()
+};
+// NB: sub-groups are NOT pre-added here — the legend checkboxes own
+// membership in buildingLayer (checked rows add themselves via chk's
+// parentLayer mechanics), so default-off rows stay hidden when the
+// parent is toggled on.
+var _bldgLoaded = false;
+var _bldgLoading = false;
 var BUILDING_URL = 'https://services2.arcgis.com/ChYV69FhfjwkvRmy/arcgis/rest/services/Building/FeatureServer/0/query';
+var BUILDING_USE_URL = 'https://services2.arcgis.com/ChYV69FhfjwkvRmy/arcgis/rest/services/Buildings%20Use/FeatureServer/0/query';
 
-function getBuildingColor(units) {
-  if (units === null || units === undefined || units === 0) return '#d1d5db';
-  if (units <= 2) return '#bfdbfe';
-  if (units <= 10) return '#93c5fd';
-  if (units <= 50) return '#60a5fa';
-  if (units <= 150) return '#3b82f6';
-  if (units <= 400) return '#2563eb';
-  return '#1d4ed8';
+// ── ITE Trip Generation Rates (daily person-trips) ──
+// Simplified from ITE Trip Generation Manual, 11th Ed.
+// Rates are per unit (residential) or per 1000 sqft (commercial/other)
+var ITE_RATES = {
+  'Household':      { per: 'unit', rate: 5.44 },       // ITE 220 (Multifamily mid-rise avg)
+  'Office':         { per: 'ksf',  rate: 9.74 },       // ITE 710
+  'Retail goods':   { per: 'ksf',  rate: 37.75 },      // ITE 820 (Shopping center)
+  'Retail service': { per: 'ksf',  rate: 28.00 },      // ITE 814
+  'Restaurant':     { per: 'ksf',  rate: 83.84 },      // ITE 932 (High-turnover)
+  'Grocery':        { per: 'ksf',  rate: 94.49 },      // ITE 850
+  'Shopping center':{ per: 'ksf',  rate: 37.75 },      // ITE 820
+  'Bank':           { per: 'ksf',  rate: 33.33 },      // ITE 912
+  'School':         { per: 'ksf',  rate: 14.07 },      // ITE 520
+  'Church':         { per: 'ksf',  rate: 9.11 },       // ITE 560
+  'Religious':      { per: 'ksf',  rate: 9.11 },       // ITE 560
+  'Rec Center':     { per: 'ksf',  rate: 33.82 },      // ITE 495
+  'Day care':       { per: 'ksf',  rate: 47.62 },      // ITE 565
+  'Medical short term': { per: 'ksf', rate: 11.19 },   // ITE 610 (Hospital)
+  'Medical long term':  { per: 'ksf', rate: 8.91 },    // ITE 620
+  'Senior care':    { per: 'ksf',  rate: 5.60 },       // ITE 254
+  'Dormitory':      { per: 'unit', rate: 5.44 },       // Treat as residential
+  'Auto repair':    { per: 'ksf',  rate: 12.71 },      // ITE 942
+  'Auto dealer':    { per: 'ksf',  rate: 32.30 },      // ITE 841
+  'Gas':            { per: 'ksf',  rate: 168.56 },     // ITE 944
+  'Dry cleaner':    { per: 'ksf',  rate: 28.00 },      // Est. retail service
+  'Entertainment':  { per: 'ksf',  rate: 20.00 },      // ITE 420 est.
+  'Sport':          { per: 'ksf',  rate: 33.82 },      // ITE 495
+  'Library':        { per: 'ksf',  rate: 56.24 },      // ITE 590
+  'Post office':    { per: 'ksf',  rate: 28.00 },      // Est.
+  'Social':         { per: 'ksf',  rate: 10.00 },      // Est.
+  'Warehouse manufacturing': { per: 'ksf', rate: 3.89 }, // ITE 140
+  'Warehouse storage':      { per: 'ksf', rate: 2.51 }, // ITE 150
+  'Warehouse shopping service': { per: 'ksf', rate: 37.75 }, // Retail-like
+  'Warehouse shopping or service': { per: 'ksf', rate: 37.75 },
+  'Car wash':       { per: 'ksf',  rate: 72.00 },      // ITE 947
+  'Parking garage': { per: 'ksf',  rate: 0 },          // Trips captured elsewhere
+  'Self storage':   { per: 'ksf',  rate: 2.51 },       // ITE 151
+  'Laundry':        { per: 'ksf',  rate: 28.00 },      // Est. retail service
+  'Rail or bus':    { per: 'ksf',  rate: 0 },           // Not a trip generator per se
+  'Utility':        { per: 'ksf',  rate: 0 },
+  'Construction':   { per: 'ksf',  rate: 0 },
+  'Solid waste':    { per: 'ksf',  rate: 0 },
+  'Fire':           { per: 'ksf',  rate: 0 },
+  'Police':         { per: 'ksf',  rate: 0 },
+  'Prison':         { per: 'ksf',  rate: 0 },
+  'Fleet maintenance': { per: 'ksf', rate: 0 },
+  'Historical Site':   { per: 'ksf', rate: 10.00 },
+  'Temporary':      { per: 'ksf',  rate: 0 },
+  'Unknown':        { per: 'ksf',  rate: 5.00 },
+  'Other':          { per: 'ksf',  rate: 5.00 }
+};
+
+// Bike/scooter mode share factor by use type (what % of trips are replaceable by shared mobility)
+var MODE_SHARE = {
+  'Household': 0.08, 'Office': 0.06, 'Retail goods': 0.04, 'Retail service': 0.05,
+  'Restaurant': 0.10, 'Grocery': 0.05, 'Shopping center': 0.04, 'Bank': 0.03,
+  'School': 0.03, 'Church': 0.02, 'Religious': 0.02, 'Rec Center': 0.08,
+  'Day care': 0.02, 'Medical short term': 0.02, 'Medical long term': 0.01,
+  'Senior care': 0.01, 'Dormitory': 0.12, 'Entertainment': 0.10, 'Sport': 0.08,
+  'Library': 0.07, 'Post office': 0.04, 'Social': 0.06,
+  '_default': 0.04
+};
+
+// Urban context discount: ITE rates are from suburban, auto-oriented,
+// free-parking sites. Apply reduction based on proximity to rail transit
+// and surrounding density per EPA/NCHRP 758 guidance.
+// Returns a multiplier between 0.35 (very urban/transit-rich) and 0.75 (suburban edge)
+function urbanContextFactor(lat, lon) {
+  // metroStations is a gated sidecar fetch now — neutral factor until it lands
+  if (!metroStations.length) return 0.60;
+  var minDist = Infinity;
+  for (var i = 0; i < metroStations.length; i++) {
+    var d = haversine(lat, lon, metroStations[i][1], metroStations[i][2]);
+    if (d < minDist) minDist = d;
+  }
+  if (typeof vreStations !== 'undefined') {
+    for (var j = 0; j < vreStations.length; j++) {
+      var vd = haversine(lat, lon, vreStations[j][1], vreStations[j][2]);
+      if (vd < minDist) minDist = vd;
+    }
+  }
+  // Within 400m of rail: heavy discount (0.35–0.45)
+  // 400–800m: moderate (0.45–0.55)
+  // 800–1600m: mild (0.55–0.65)
+  // Beyond 1600m: minimal (0.65–0.75)
+  if (minDist <= 400) return 0.35 + 0.10 * (minDist / 400);
+  if (minDist <= 800) return 0.45 + 0.10 * ((minDist - 400) / 400);
+  if (minDist <= 1600) return 0.55 + 0.10 * ((minDist - 800) / 800);
+  return 0.65 + 0.10 * Math.min(1, (minDist - 1600) / 1600);
 }
 
+function estimateTrips(uuseAttr, lat, lon) {
+  var use = uuseAttr.UUSE || 'Other';
+  var rate = ITE_RATES[use];
+  if (!rate || rate.rate === 0) return 0;
+  var raw;
+  if (rate.per === 'unit') {
+    raw = (uuseAttr.UNITS || 1) * rate.rate;
+  } else {
+    raw = ((uuseAttr.SIZE || 0) / 1000) * rate.rate;
+  }
+  var ucf = (lat !== undefined && lon !== undefined) ? urbanContextFactor(lat, lon) : 0.55;
+  return raw * ucf;
+}
+
+function estimateMobilityTrips(uuseAttr, lat, lon) {
+  var trips = estimateTrips(uuseAttr, lat, lon);
+  var share = MODE_SHARE[uuseAttr.UUSE] || MODE_SHARE['_default'];
+  return trips * share;
+}
+
+function getBuildingCategory(p) {
+  var units = p.BUNITS || 0;
+  var stories = p.STORIES || 1;
+  var hotel = p.BHOTEL || 0;
+  var gfr = (p.GFRETAIL || '').toLowerCase() === 'yes';
+  if (gfr && units >= 50) return 'mixed-high';   // mixed-use w/ high residential — bikeshare gold
+  if (gfr && units > 0) return 'mixed-low';       // mixed-use w/ some residential
+  if (gfr) return 'retail';                        // ground-floor retail, no residential
+  if (hotel > 0) return 'hotel';                   // hotel
+  if (units >= 50) return 'res-high';              // large residential
+  if (units > 0) return 'res-low';                 // small residential
+  var bu = (p.BUSE || '').toUpperCase();
+  if (bu === 'COMMERCIAL' || bu === 'INDUSTRIAL') return 'commercial';
+  if (bu === 'MULTIPLE OR MIXED') return 'mixed-low';
+  if (bu === 'INSTITUTIONAL' || bu === 'MASS ASSEMBLY' || bu === 'TRANSPORTATION') return 'commercial';
+  return 'other';
+}
+var BLDG_COLORS = {
+  'mixed-high': '#e91e90',  // bright magenta-pink
+  'mixed-low':  '#f472b6',  // softer pink
+  'res-high':   '#2563eb',  // strong blue
+  'res-low':    '#bfdbfe',  // light blue
+  'commercial': '#f59e0b',  // amber
+  'retail':     '#10b981',  // green
+  'hotel':      '#8b5cf6',  // purple
+  'other':      '#d1d5db'   // gray
+};
+
 function buildingStyle(feature) {
+  var cat = getBuildingCategory(feature.properties);
   return {
-    fillColor: getBuildingColor(feature.properties.BUNITS),
-    fillOpacity: 0.65, color: '#475569', weight: 0.4, opacity: 0.6
+    fillColor: BLDG_COLORS[cat] || '#d1d5db',
+    fillOpacity: cat === 'mixed-high' ? 0.8 : 0.6,
+    color: cat === 'mixed-high' ? '#be185d' : '#475569',
+    weight: cat === 'mixed-high' ? 1.2 : 0.4,
+    opacity: 0.6
   };
 }
 
+function isSkippedBuilding(props) {
+  var bt = (props.BTYPE || '').toUpperCase();
+  return bt.indexOf('GARAGE') >= 0 || bt.indexOf('SHED') >= 0;
+}
+function buildingFilter(feature) {
+  if (isSkippedBuilding(feature.properties)) return false;
+  // Skip tiny buildings: if geometry has very small bbox, exclude
+  if (feature.geometry && feature.geometry.coordinates) {
+    var coords = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates[0][0] : feature.geometry.coordinates[0];
+    if (coords && coords.length > 0) {
+      var minLat = 999, maxLat = -999, minLon = 999, maxLon = -999;
+      for (var i = 0; i < coords.length; i++) {
+        if (coords[i][1] < minLat) minLat = coords[i][1];
+        if (coords[i][1] > maxLat) maxLat = coords[i][1];
+        if (coords[i][0] < minLon) minLon = coords[i][0];
+        if (coords[i][0] > maxLon) maxLon = coords[i][0];
+      }
+      // ~0.00004 deg ≈ 4.5m, so bbox < ~500 sq ft
+      if ((maxLat - minLat) < 0.00004 && (maxLon - minLon) < 0.00004) return false;
+    }
+  }
+  return true;
+}
+var BLDG_CAT_LABELS = {
+  'mixed-high': 'Mixed Use (High Res.)', 'mixed-low': 'Mixed Use',
+  'res-high': 'Large Residential', 'res-low': 'Residential',
+  'commercial': 'Commercial/Office', 'retail': 'Retail',
+  'hotel': 'Hotel', 'other': 'Other'
+};
 function buildingPopup(feature, layer) {
   var p = feature.properties;
-  var bu = (p.BUSE || '').toUpperCase();
-  if (bu.indexOf('GARAGE') >= 0 || bu.indexOf('SHED') >= 0) { layer.setStyle({ fillOpacity: 0, opacity: 0 }); return; }
-  layer.bindPopup(
-    '<div><span class="tag tag-building">Building</span>' +
+  var cat = getBuildingCategory(p);
+  var catLabel = BLDG_CAT_LABELS[cat] || 'Building';
+  var catColor = BLDG_COLORS[cat] || '#d1d5db';
+  // Get building centroid for urban context factor
+  var bldgLat, bldgLon;
+  if (feature.geometry && feature.geometry.coordinates) {
+    var coords = feature.geometry.type === 'MultiPolygon' ? feature.geometry.coordinates[0][0] : feature.geometry.coordinates[0];
+    if (coords && coords.length > 0) {
+      var sumLat = 0, sumLon = 0;
+      for (var ci = 0; ci < coords.length; ci++) { sumLon += coords[ci][0]; sumLat += coords[ci][1]; }
+      bldgLat = sumLat / coords.length; bldgLon = sumLon / coords.length;
+    }
+  }
+  var html = '<div><span class="tag" style="background:' + catColor + '22;color:' + catColor + ';">' + catLabel + '</span>' +
     '<h4>' + (p.BNAME || 'Unnamed') + '</h4>' +
     '<p style="margin:4px 0 0;color:#555;font-size:12px;">' +
-    'Use: ' + (p.BUSE || 'N/A') + '<br>Type: ' + (p.BTYPE || 'N/A') +
-    '<br>Units: ' + ((p.BUNITS !== null && p.BUNITS !== undefined) ? p.BUNITS : 'N/A') +
-    '<br>Stories: ' + ((p.STORIES !== null && p.STORIES !== undefined) ? p.STORIES : 'N/A') +
-    '</p></div>', { className: 'custom-popup' }
-  );
-}
-
-var buildingLoadId = 0;
-function loadBuildings() {
-  if (!map.hasLayer(buildingLayer)) return;
-  var thisLoadId = ++buildingLoadId;
-  var loader = document.getElementById('building-loader');
-  loader.style.display = 'block';
-  loader.textContent = 'Loading major buildings...';
-  if (buildingLoadAbort) buildingLoadAbort.abort();
-  var controller = new AbortController();
-  buildingLoadAbort = controller;
-  buildingLayer.clearLayers();
-  var bounds = map.getBounds();
-  var bbox = bounds.getWest()+','+bounds.getSouth()+','+bounds.getEast()+','+bounds.getNorth();
-  var PAGE_SIZE = 2000;
-
-  function buildParams(offset) {
-    return new URLSearchParams({
-      where: '1=1', outFields: 'OBJECTID,BNAME,BUSE,BTYPE,BUNITS,STORIES',
-      geometry: bbox, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326',
-      spatialRel: 'esriSpatialRelIntersects', f: 'geojson',
-      orderByFields: 'BUNITS DESC', resultRecordCount: String(PAGE_SIZE), resultOffset: String(offset)
+    'Use: ' + (p.BUSE || 'N/A');
+  if (p.BUNITS) html += '<br>Units: ' + p.BUNITS;
+  if (p.STORIES) html += '<br>Stories: ' + p.STORIES;
+  if (p.BSIZE) html += '<br>Size: ' + Number(p.BSIZE).toLocaleString() + ' sq ft';
+  if (p.BHOTEL) html += '<br>Hotel rooms: ' + p.BHOTEL;
+  if ((p.GFRETAIL || '').toLowerCase() === 'yes') html += '<br>Ground-floor retail: Yes';
+  if (bldgLat) {
+    var ucf = urbanContextFactor(bldgLat, bldgLon);
+    html += '<br>Urban context factor: ' + (ucf * 100).toFixed(0) + '%';
+  }
+  if (p.FACILITYID) html += '</p><div id="uuse-' + p.FACILITYID + '" style="margin-top:6px;font-size:11px;color:#888;">Loading uses...</div>';
+  else html += '</p>';
+  html += '</div>';
+  layer.bindPopup(html, { className: 'custom-popup', maxWidth: 280 });
+  if (p.FACILITYID) {
+    var popupLat = bldgLat, popupLon = bldgLon;
+    layer.on('popupopen', function() {
+      var el = document.getElementById('uuse-' + p.FACILITYID);
+      if (!el || el.dataset.loaded) return;
+      el.dataset.loaded = '1';
+      var params = new URLSearchParams({
+        where: "FACILITYID='" + p.FACILITYID + "'",
+        outFields: 'UUSE,SIZE,UNITS', f: 'json', resultRecordCount: '50'
+      });
+      fetch(BUILDING_USE_URL + '?' + params.toString())
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          if (!data.features || data.features.length === 0) { el.textContent = 'No use records'; return; }
+          var uses = data.features.map(function(f) { return f.attributes; })
+            .filter(function(a) { return a.UUSE && a.UUSE !== 'Sq Ft Summary' && a.UUSE !== 'Garage or shed'; });
+          if (uses.length === 0) { el.textContent = 'No use records'; return; }
+          var summary = {};
+          var totalTrips = 0, totalMobility = 0;
+          uses.forEach(function(a) {
+            if (!summary[a.UUSE]) summary[a.UUSE] = { count: 0, units: 0, size: 0, trips: 0, mobility: 0 };
+            summary[a.UUSE].count++;
+            summary[a.UUSE].units += (a.UNITS || 0);
+            summary[a.UUSE].size += (a.SIZE || 0);
+            var t = estimateTrips(a, popupLat, popupLon);
+            var m = estimateMobilityTrips(a, popupLat, popupLon);
+            summary[a.UUSE].trips += t;
+            summary[a.UUSE].mobility += m;
+            totalTrips += t;
+            totalMobility += m;
+          });
+          var lines = Object.keys(summary).sort(function(a, b) { return summary[b].trips - summary[a].trips || summary[b].size - summary[a].size; });
+          var out = '<strong style="color:#334155;">Unit uses:</strong><br>';
+          lines.forEach(function(u) {
+            var s = summary[u];
+            out += u;
+            var details = [];
+            if (s.units > 0) details.push(s.units + ' unit' + (s.units > 1 ? 's' : ''));
+            if (s.size > 0) details.push(Number(s.size).toLocaleString() + ' sqft');
+            if (details.length) out += ' <span style="color:#aaa;">(' + details.join(', ') + ')</span>';
+            out += '<br>';
+          });
+          if (totalTrips > 0) {
+            out += '<div style="margin-top:6px;padding-top:5px;border-top:1px solid #e2e8f0;">';
+            out += '<strong style="color:#334155;">Est. daily trips:</strong> ' + Math.round(totalTrips).toLocaleString() + '<br>';
+            out += '<strong style="color:#0d9488;">Shared mobility potential:</strong> ' + Math.round(totalMobility).toLocaleString() + ' trips/day';
+            out += '<br><span style="color:#aaa;font-size:10px;">ITE 11th Ed. × urban context adjustment (EPA/NCHRP 758)</span>';
+            out += '</div>';
+          }
+          el.innerHTML = out;
+        })
+        .catch(function() { el.textContent = 'Could not load uses'; });
     });
   }
-
-  function loadPage(offset) {
-    if (buildingLoadId !== thisLoadId) return;
-    fetch(BUILDING_URL + '?' + buildParams(offset).toString(), { signal: controller.signal })
-      .then(function(r) { return r.json(); })
-      .then(function(geojson) {
-        if (buildingLoadId !== thisLoadId) return;
-        if (!geojson.features || geojson.features.length === 0) { loader.style.display = 'none'; return; }
-        buildingLayer.addLayer(L.geoJSON(geojson, { style: buildingStyle, onEachFeature: buildingPopup }));
-        if (offset === 0) loader.textContent = 'Loading remaining buildings...';
-        if (geojson.features.length === PAGE_SIZE) {
-          setTimeout(function() { loadPage(offset + PAGE_SIZE); }, 100);
-        } else { loader.style.display = 'none'; }
-      })
-      .catch(function(err) {
-        if (err.name !== 'AbortError') console.error('Building load error:', err);
-        loader.style.display = 'none';
-      });
-  }
-  loadPage(0);
 }
 
-var buildingDebounce = null;
-map.on('moveend', function() { clearTimeout(buildingDebounce); buildingDebounce = setTimeout(loadBuildings, 300); });
-map.on('overlayadd', function(e) { if (e.layer === buildingLayer) loadBuildings(); });
+// Pre-fetch all buildings on page load, sort into sub-layers by category
+(function() {
+  if (_bldgLoaded || _bldgLoading) return;
+  _bldgLoading = true;
+  var allFeatures = [];
+  var PAGE_SIZE = 2000;
+
+  function fetchPage(offset) {
+    var params = new URLSearchParams({
+      where: '1=1', outFields: 'OBJECTID,FACILITYID,BNAME,BUSE,BTYPE,BUNITS,STORIES,BSIZE,GFRETAIL,BHOTEL',
+      outSR: '4326', f: 'geojson',
+      maxAllowableOffset: '0.00005',
+      orderByFields: 'BSIZE DESC', resultRecordCount: String(PAGE_SIZE), resultOffset: String(offset)
+    });
+    fetch(BUILDING_URL + '?' + params.toString())
+      .then(function(r) { return r.json(); })
+      .then(function(geojson) {
+        if (!geojson.features || geojson.features.length === 0) { buildDone(); return; }
+        allFeatures = allFeatures.concat(geojson.features);
+        if (geojson.features.length === PAGE_SIZE) {
+          setTimeout(function() { fetchPage(offset + PAGE_SIZE); }, 50);
+        } else { buildDone(); }
+      })
+      .catch(function(err) {
+        console.error('Building prefetch error:', err);
+        _bldgLoading = false;
+      });
+  }
+
+  function buildDone() {
+    // Group features by category
+    var catFeatures = {};
+    Object.keys(bldgSubLayers).forEach(function(k) { catFeatures[k] = []; });
+    allFeatures.forEach(function(f) {
+      if (!buildingFilter(f)) return;
+      var cat = getBuildingCategory(f.properties);
+      if (catFeatures[cat]) catFeatures[cat].push(f);
+      else catFeatures['other'].push(f);
+    });
+    // Build a separate L.geoJSON for each category and add to its sub-layer
+    Object.keys(bldgSubLayers).forEach(function(cat) {
+      if (catFeatures[cat].length === 0) return;
+      var geo = L.geoJSON({ type: 'FeatureCollection', features: catFeatures[cat] }, {
+        style: buildingStyle, onEachFeature: buildingPopup, renderer: buildingRenderer
+      });
+      bldgSubLayers[cat].addLayer(geo);
+    });
+    _bldgLoaded = true;
+    _bldgLoading = false;
+    document.getElementById('building-loader').style.display = 'none';
+    console.log('[BUILDINGS] Cached ' + allFeatures.length + ' features into ' + Object.keys(catFeatures).length + ' categories');
+  }
+
+  fetchPage(0);
+})();
+
+map.on('overlayadd', function(e) {
+  if (e.layer === buildingLayer && _bldgLoading) {
+    var loader = document.getElementById('building-loader');
+    loader.textContent = 'Buildings loading...';
+    loader.style.display = 'block';
+    setTimeout(function() { loader.style.display = 'none'; }, 3000);
+  }
+});
 map.on('overlayremove', function(e) {
-  if (e.layer === buildingLayer) { if (buildingLoadAbort) buildingLoadAbort.abort(); document.getElementById('building-loader').style.display = 'none'; }
+  if (e.layer === buildingLayer) { document.getElementById('building-loader').style.display = 'none'; }
 });
 
 // ══════════════════════════════════════════════════════
@@ -314,7 +730,8 @@ map.on('overlayremove', function(e) {
   var bldgUnits = [];
   function loadBldgUnitsPage(offset) {
     var params = new URLSearchParams({
-      where: '1=1', outFields: 'BUNITS,BUSE,STORIES', outSR: '4326', f: 'geojson',
+      where: '1=1', outFields: 'FACILITYID,BUNITS,BUSE,STORIES,BSIZE,GFRETAIL,BHOTEL', outSR: '4326', f: 'geojson',
+      maxAllowableOffset: '0.00005',
       resultRecordCount: '2000', resultOffset: String(offset)
     });
     fetch(BUILDING_URL + '?' + params.toString())
@@ -322,28 +739,119 @@ map.on('overlayremove', function(e) {
       .then(function(geojson) {
         if (!geojson.features || geojson.features.length === 0) {
           analysisData.buildingUnits = bldgUnits;
-          checkAnalysisReady();
+          sourceReady('buildingUnits');
           return;
         }
         geojson.features.forEach(function(f) {
           if (f.geometry) {
-            var bu = (f.properties.BUSE || '').toUpperCase();
-            if (bu.indexOf('GARAGE') >= 0 || bu.indexOf('SHED') >= 0) return; // skip garages/sheds
+            if (isSkippedBuilding(f.properties)) return; // skip garages/sheds
             var coords = f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0] : f.geometry.coordinates;
             var c = polyCentroid(coords);
-            bldgUnits.push({ lat: c[0], lon: c[1], units: f.properties.BUNITS || 0, buse: f.properties.BUSE || 'Other', stories: f.properties.STORIES || 1 });
+            bldgUnits.push({ fid: f.properties.FACILITYID || '', lat: c[0], lon: c[1], units: f.properties.BUNITS || 0, buse: f.properties.BUSE || 'Other', stories: f.properties.STORIES || 1, hotel: f.properties.BHOTEL || 0, gfretail: (f.properties.GFRETAIL || '').toLowerCase() === 'yes', bsize: f.properties.BSIZE || 0 });
           }
         });
         if (geojson.features.length === 2000) {
           setTimeout(function() { loadBldgUnitsPage(offset + 2000); }, 100);
         } else {
           analysisData.buildingUnits = bldgUnits;
-          checkAnalysisReady();
+          sourceReady('buildingUnits');
         }
       })
-      .catch(function(err) { console.error('Building units fetch error:', err); analysisData.buildingUnits = []; checkAnalysisReady(); });
+      .catch(function(err) { console.error('Building units fetch error:', err); analysisData.buildingUnits = []; sourceReady('buildingUnits'); });
   }
   loadBldgUnitsPage(0);
+})();
+
+// ══════════════════════════════════════════════════════
+// TRIP DEMAND HEATMAP
+// Bulk-loads Buildings Use table, joins to building centroids,
+// applies ITE rates to generate weighted heat points
+// ══════════════════════════════════════════════════════
+
+var demandHeatLayer = L.layerGroup();
+var demandHeatReady = false;
+
+(function() {
+  var allUses = [];
+  function loadUsePage(offset) {
+    var params = new URLSearchParams({
+      where: '1=1', outFields: 'FACILITYID,UUSE,SIZE,UNITS',
+      f: 'json', resultRecordCount: '2000', resultOffset: String(offset)
+    });
+    fetch(BUILDING_USE_URL + '?' + params.toString())
+      .then(function(r) { return r.json(); })
+      .then(function(data) {
+        if (!data.features || data.features.length === 0) {
+          buildDemandHeat(allUses);
+          return;
+        }
+        data.features.forEach(function(f) {
+          var a = f.attributes;
+          if (a.UUSE && a.UUSE !== 'Sq Ft Summary' && a.UUSE !== 'Garage or shed') {
+            allUses.push(a);
+          }
+        });
+        if (data.features.length === 2000) {
+          setTimeout(function() { loadUsePage(offset + 2000); }, 80);
+        } else {
+          buildDemandHeat(allUses);
+        }
+      })
+      .catch(function(err) { console.error('Building Use fetch error:', err); });
+  }
+
+  function buildDemandHeat(uses) {
+    // Wait for building centroids to be ready
+    function tryBuild() {
+      var bldgs = analysisData.buildingUnits;
+      if (!bldgs) { setTimeout(tryBuild, 500); return; }
+
+      // Build lookup: FACILITYID → centroid
+      var fidMap = {};
+      bldgs.forEach(function(b) {
+        if (b.fid) fidMap[b.fid] = { lat: b.lat, lon: b.lon };
+      });
+
+      // Aggregate trips per building
+      var bldgTrips = {};
+      uses.forEach(function(a) {
+        if (!a.FACILITYID || !fidMap[a.FACILITYID]) return;
+        var loc = fidMap[a.FACILITYID];
+        if (!bldgTrips[a.FACILITYID]) bldgTrips[a.FACILITYID] = { total: 0, mobility: 0 };
+        bldgTrips[a.FACILITYID].total += estimateTrips(a, loc.lat, loc.lon);
+        bldgTrips[a.FACILITYID].mobility += estimateMobilityTrips(a, loc.lat, loc.lon);
+      });
+
+      // Build heat data: [lat, lng, intensity]
+      var heatData = [];
+      var maxMobility = 0;
+      Object.keys(bldgTrips).forEach(function(fid) {
+        if (bldgTrips[fid].mobility > maxMobility) maxMobility = bldgTrips[fid].mobility;
+      });
+      if (maxMobility === 0) maxMobility = 1;
+
+      Object.keys(bldgTrips).forEach(function(fid) {
+        var loc = fidMap[fid];
+        var mob = bldgTrips[fid].mobility;
+        if (mob > 0 && loc) {
+          heatData.push([loc.lat, loc.lon, mob / maxMobility]);
+        }
+      });
+
+      if (heatData.length > 0) {
+        var heat = L.heatLayer(heatData, {
+          radius: 25, blur: 20, maxZoom: 17, max: 1.0,
+          gradient: { 0.1: '#ffffb2', 0.3: '#fecc5c', 0.5: '#fd8d3c', 0.7: '#f03b20', 1.0: '#bd0026' }
+        });
+        demandHeatLayer.addLayer(heat);
+      }
+      demandHeatReady = true;
+      console.log('Demand heatmap ready: ' + heatData.length + ' buildings with mobility trips');
+    }
+    tryBuild();
+  }
+
+  loadUsePage(0);
 })();
 
 // ── Alexandria City Boundary (for clipping) ──
@@ -355,107 +863,160 @@ map.on('overlayremove', function(e) {
         var g = geojson.features[0].geometry;
         analysisData.cityBoundary = g.type === 'MultiPolygon' ? g.coordinates[0][0] : g.coordinates[0];
       }
-      checkAnalysisReady();
+      sourceReady('cityBoundary');
     })
-    .catch(function(err) { console.error('Boundary fetch error:', err); analysisData.cityBoundary = null; checkAnalysisReady(); });
+    .catch(function(err) { console.error('Boundary fetch error:', err); analysisData.cityBoundary = null; sourceReady('cityBoundary'); });
 })();
 
-// ── OpenStreetMap Road Network (for LTS + Barriers) ──
+// ── LTS network: precomputed sidecar, lazy on first toggle ──
+// data/lts_network.json is a precomputed Level of Traffic Stress classification
+// of the OSM network (ODOT APM v2 Ch.14 tables + pybna assumptions). Every way
+// ships its rule trace, so the popup can answer "why is this LTS x".
 (function() {
-  var query = '[out:json][timeout:45];way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|living_street|unclassified|cycleway|path|footway)$"](38.78,-77.15,38.87,-77.03);out body;>;out skel qt;';
-  var osmUrl = 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(query);
-  fetch(osmUrl)
-    .then(function(r) { return r.json(); })
-    .then(function(data) {
-      var nodes = {}, segments = [], barriers = [];
-      data.elements.forEach(function(el) { if (el.type === 'node') nodes[el.id] = [el.lat, el.lon]; });
-      data.elements.forEach(function(el) {
-        if (el.type !== 'way' || !el.tags) return;
-        var t = el.tags, hw = t.highway || '';
-        var cy = t.cycleway || t['cycleway:both'] || t['cycleway:right'] || t['cycleway:left'] || '';
-        var spd = parseInt(t.maxspeed) || 0, lns = parseInt(t.lanes) || 0;
-        // Default speed/lanes by highway class
-        if (!spd) { spd = ({motorway:55,motorway_link:35,trunk:45,trunk_link:30,primary:35,primary_link:30,secondary:30,tertiary:25,residential:25,living_street:15,unclassified:25})[hw] || 25; }
-        if (!lns) { lns = ({motorway:4,motorway_link:2,trunk:4,trunk_link:2,primary:4,primary_link:2,secondary:2})[hw] || 2; }
-        // LTS classification (Mekuria et al. 2012, adapted for Alexandria)
-        var lts;
-        var isArterialCollector = (hw==='primary'||hw==='primary_link'||hw==='secondary'||hw==='secondary_link'||hw==='tertiary'||hw==='tertiary_link');
-        var hasBikeInfra = (cy==='track'||cy==='separate'||cy==='separated'||cy==='lane'||cy==='buffered_lane');
-        // LTS 1: trails, paths, separated infra, all local/residential streets
-        if (hw==='cycleway'||hw==='path') lts = 1;
-        else if (hw==='footway' && (t.bicycle==='yes'||t.bicycle==='designated')) lts = 1;
-        else if (hasBikeInfra && (cy==='track'||cy==='separate'||cy==='separated')) lts = 1;
-        else if (hw==='living_street') lts = 1;
-        // LTS 2: bike lanes on arterials/collectors; arterials/collectors in Old Town grid
-        else if (hasBikeInfra && isArterialCollector) lts = 2;
-        // LTS 4: freeways, high-speed, many-lane roads
-        else if (hw==='motorway'||hw==='motorway_link'||hw==='trunk'||hw==='trunk_link') lts = 4;
-        else if (spd>=40) lts = 4;
-        else if (lns>=4 && !hasBikeInfra) lts = 4;
-        // LTS 3 vs 2: arterials/collectors without bike infra — Old Town grid = LTS 2, elsewhere = LTS 3
-        else if (isArterialCollector) { var ml2=(a&&b)?((a[0]+b[0])/2):0; var mn2=(a&&b)?((a[1]+b[1])/2):0; lts = (ml2>0 && ml2<38.812 && mn2>-77.055) ? 2 : 3; }
-        // Everything else (residential, unclassified, service, etc.) = LTS 1
-        else lts = 1;
-        var isBarrier = lts===4 && (hw==='motorway'||hw==='motorway_link'||hw==='trunk'||hw==='trunk_link');
-        for (var i = 0; i < el.nodes.length - 1; i++) {
-          var a = nodes[el.nodes[i]], b = nodes[el.nodes[i+1]];
-          if (!a || !b) continue;
-          var len = haversine(a[0], a[1], b[0], b[1]);
-          var seg = { lat1:a[0], lon1:a[1], lat2:b[0], lon2:b[1], lts:lts, length:len, isBarrier:isBarrier, midLat:(a[0]+b[0])/2, midLon:(a[1]+b[1])/2 };
-          segments.push(seg);
-          if (isBarrier) barriers.push(seg);
+  var _ltsRequested = false;
+  function loadLtsNetwork() {
+    if (_ltsRequested) return;
+    _ltsRequested = true;
+    progressShow();
+    fetch('data/lts_network.json', { cache: 'no-cache' })  // revalidate so rebakes show without a hard refresh
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(d) {
+        var ways = [], barriers = [];
+        for (var i = 0; i < d.rows.length; i++) {
+          var r = d.rows[i];               // positional — see meta.columns
+          var coords = r[14], latlngs = new Array(coords.length);
+          for (var j = 0; j < coords.length; j++) latlngs[j] = [coords[j][1], coords[j][0]];
+          var mid = latlngs[Math.floor(latlngs.length / 2)];
+          var w = { lts: r[1], barrier: r[2] === 1, name: r[3], hw: r[4],
+                    rule: d.meta.rules[r[5]] || '', spd: r[6], spdSrc: r[7],
+                    lanesCfg: r[8], lanesSrc: r[9], adt: r[10], adtSrc: r[11],
+                    fac: r[12], facSrc: r[13],
+                    latlngs: latlngs, midLat: mid[0], midLon: mid[1] };
+          ways.push(w);
+          if (w.barrier) barriers.push(w);
         }
+        // segments stays [] so computeConnectivity keeps its degraded-mode
+        // guard (model rebuild is planned offline; see section 6b note)
+        analysisData.osmNetwork = { ways: ways, barriers: barriers, segments: [], meta: d.meta };
+        console.log('LTS sidecar: ' + ways.length + ' ways (' + (d.meta.vintage_label || '') + ')');
+        progressHide();
+        renderLtsNetwork();
+      })
+      .catch(function(err) {
+        console.warn('LTS sidecar fetch failed:', err.message);
+        analysisData.osmNetwork = { ways: [], barriers: [], segments: [] };
+        progressHide();
       });
-      console.log('OSM: ' + segments.length + ' road segments, ' + barriers.length + ' barrier segments');
-      analysisData.osmNetwork = { segments: segments, barriers: barriers };
-      checkAnalysisReady();
-    })
-    .catch(function(err) {
-      console.warn('OSM primary failed, trying fallback:', err);
-      return fetch('https://overpass.kumi.systems/api/interpreter?data=' + encodeURIComponent(query));
-    })
-    .then(function(r) { if (r && !r.bodyUsed) return r.json(); })
-    .then(function(data) {
-      if (!data || analysisData.osmNetwork) return; // already parsed above
-      var nodes = {}, segments = [], barriers = [];
-      data.elements.forEach(function(el) { if (el.type === 'node') nodes[el.id] = [el.lat, el.lon]; });
-      data.elements.forEach(function(el) {
-        if (el.type !== 'way' || !el.tags) return;
-        var t = el.tags, hw = t.highway || '';
-        var cy = t.cycleway || t['cycleway:both'] || t['cycleway:right'] || t['cycleway:left'] || '';
-        var spd = parseInt(t.maxspeed) || 0, lns = parseInt(t.lanes) || 0;
-        if (!spd) { spd = ({motorway:55,motorway_link:35,trunk:45,trunk_link:30,primary:35,primary_link:30,secondary:30,tertiary:25,residential:25,living_street:15,unclassified:25})[hw] || 25; }
-        if (!lns) { lns = ({motorway:4,motorway_link:2,trunk:4,trunk_link:2,primary:4,primary_link:2,secondary:2})[hw] || 2; }
-        var lts;
-        if (hw==='cycleway'||hw==='path') lts = 1;
-        else if (hw==='footway' && (t.bicycle==='yes'||t.bicycle==='designated')) lts = 1;
-        else if (cy==='track'||cy==='separate'||cy==='separated') lts = 1;
-        else if (hw==='living_street') lts = 1;
-        else if (hw==='residential' && spd<=25 && lns<=2) lts = 1;
-        else if ((cy==='lane'||cy==='buffered_lane') && spd<=30 && lns<=3) lts = 2;
-        else if (hw==='residential' && spd<=30) lts = 2;
-        else if (hw==='tertiary' && spd<=25 && lns<=2) lts = 2;
-        else if (hw==='motorway'||hw==='motorway_link'||hw==='trunk'||hw==='trunk_link') lts = 4;
-        else if (spd>=40) lts = 4;
-        else if (lns>=4 && !cy) lts = 4;
-        else if (hw==='primary' && !cy && lns>=3) lts = 4;
-        else if ((hw==='primary'||hw==='secondary'||hw==='primary_link'||hw==='secondary_link') && !cy) lts = 3;
-        else { var ml=(a&&b)?((a[0]+b[0])/2):0; var mn=(a&&b)?((a[1]+b[1])/2):0; lts = (ml<38.812 && mn>-77.055) ? 2 : 1; }
-        var isBarrier = lts===4 && (hw==='motorway'||hw==='motorway_link'||hw==='trunk'||hw==='trunk_link');
-        for (var i = 0; i < el.nodes.length - 1; i++) {
-          var a = nodes[el.nodes[i]], b = nodes[el.nodes[i+1]];
-          if (!a || !b) continue;
-          var len = haversine(a[0], a[1], b[0], b[1]);
-          segments.push({ lat1:a[0], lon1:a[1], lat2:b[0], lon2:b[1], lts:lts, length:len, isBarrier:isBarrier, midLat:(a[0]+b[0])/2, midLon:(a[1]+b[1])/2 });
-          if (isBarrier) barriers.push(segments[segments.length-1]);
-        }
-      });
-      console.log('OSM fallback: ' + segments.length + ' road segments, ' + barriers.length + ' barrier segments');
-      analysisData.osmNetwork = { segments: segments, barriers: barriers };
-      checkAnalysisReady();
-    })
-    .catch(function(err) { console.error('OSM fetch failed (both endpoints):', err); analysisData.osmNetwork = { segments: [], barriers: [] }; checkAnalysisReady(); });
+  }
+  map.on('layeradd', function(e) {
+    if (e.layer === ltsLayer) loadLtsNetwork();
+  });
 })();
+
+// ── LTS network render: per-way canvas polylines + rule-trace popups ──
+var LTS_SRC_LABELS = { c: 'city centerlines', o: 'OSM tag', v: 'VDOT 2024 count',
+                       a: 'assumed (pybna default)', y: 'city bike layer',
+                       x: 'manual override (field-checked)',
+                       k: 'assumed from city street class',
+                       p: 'capped: functionally 1 lane (no markings)',
+                       b: 'OSM tag + city bike layer' };
+var LTS_RULE_LABELS = {
+  separated_path: 'Separated path → BLTS 1',
+  cycle_track_blts1: 'Cycle track → BLTS 1',
+  freeway_bike_prohibited: 'Freeway — bikes prohibited',
+  bike_lane_narrow_ex14_5: 'Bike lane — ODOT Exhibit 14-5 (narrow-lane column)',
+  bike_lane_multilane_ex14_5: 'Bike lane on multilane road — ODOT Exhibit 14-5 (≥2 lanes/direction)',
+  bike_lane_buffered_ex14_5: 'Buffered bike lane — ODOT Exhibit 14-5',
+  mixed_ex14_6: 'Mixed traffic — ODOT Exhibit 14-6 (≤30 mph)',
+  mixed_ex14_7: 'Mixed traffic — ODOT Exhibit 14-7 (≥35 mph)',
+  mixed_ex14_6_lane_present: 'Mixed traffic — Exhibit 14-6 (bike lane present; mixed-traffic value governs)',
+  mixed_ex14_7_lane_present: 'Mixed traffic — Exhibit 14-7 (bike lane present; mixed-traffic value governs)'
+};
+var LTS_FAC_LABELS = { lane: 'bike lane', buffered: 'buffered bike lane',
+                       track: 'cycle track / separated', sharrow: 'shared-lane marking',
+                       offstreet: 'off-street path' };
+var _ltsCanvas = L.canvas({ padding: 0.3 });
+
+function ltsPopupHtml(w) {
+  var ltsNames = { 1: 'Low stress', 2: 'Moderate', 3: 'High stress', 4: 'Very high stress' };
+  var ltsColors = { 1: '#22c55e', 2: '#3b82f6', 3: '#f97316', 4: '#dc2626' };
+  function row(label, val) {
+    return '<div style="display:flex;justify-content:space-between;gap:12px;">' +
+           '<span style="color:#64748b;">' + label + '</span><span style="text-align:right;">' + val + '</span></div>';
+  }
+  function src(code) {
+    var s = LTS_SRC_LABELS[code];
+    return s ? ' <span style="color:#94a3b8;font-size:10px;">(' + s + ')</span>' : '';
+  }
+  var h = '<div style="min-width:230px;">';
+  h += '<div style="font-weight:700;">' + (w.name || '(unnamed ' + w.hw + ')') + '</div>';
+  h += '<div style="margin:2px 0 6px;"><span style="background:' + ltsColors[w.lts] +
+       ';color:#fff;border-radius:3px;padding:1px 6px;font-weight:700;">LTS ' + w.lts + '</span> ' +
+       ltsNames[w.lts] + (w.barrier ? ' · barrier' : '') + '</div>';
+  h += row('Rule', (LTS_RULE_LABELS[w.rule] || w.rule));
+  if (w.spd != null && w.hw !== 'cycleway' && w.hw !== 'path' && w.hw !== 'footway') {
+    h += row('Speed', w.spd + ' mph' + src(w.spdSrc));
+    h += row('Lanes', (w.lanesCfg === 'unmarked' ? 'unmarked centerline' : w.lanesCfg + ' / direction') + src(w.lanesSrc));
+  }
+  if (w.adt != null) h += row('ADT', w.adt.toLocaleString() + ' vpd' + src(w.adtSrc));
+  if (w.fac) h += row('Facility', (LTS_FAC_LABELS[w.fac] || w.fac) + src(w.facSrc));
+  h += row('OSM class', w.hw);
+  var meta = (analysisData.osmNetwork && analysisData.osmNetwork.meta) || {};
+  h += '<div style="margin-top:6px;color:#94a3b8;font-size:10px;">' +
+       (meta.vintage_label || '') + ' · segment stress only (intersections: phase 2)</div>';
+  h += '</div>';
+  return h;
+}
+
+function renderLtsNetwork() {
+  var osmNet = analysisData.osmNetwork || { ways: [] };
+  var ways = osmNet.ways || [];
+  console.time('lts-render');
+  ltsLayer.clearLayers();
+  var ltsBoundary = analysisData.cityBoundary;
+  var ltsStyles = {
+    1: { color: '#22c55e', weight: 3, opacity: 0.6 },
+    2: { color: '#3b82f6', weight: 2.5, opacity: 0.6 },
+    3: { color: '#f97316', weight: 2, opacity: 0.6 },
+    4: { color: '#dc2626', weight: 1.5, opacity: 0.6 }
+  };
+  if (ways.length === 0) { console.timeEnd('lts-render'); return; }
+  // Boundary bbox for fast rejection before point-in-polygon
+  var _bMinLat = 90, _bMaxLat = -90, _bMinLon = 180, _bMaxLon = -180;
+  if (ltsBoundary) {
+    for (var bi = 0; bi < ltsBoundary.length; bi++) {
+      var _blat = ltsBoundary[bi][1], _blon = ltsBoundary[bi][0]; // GeoJSON [lon, lat]
+      if (_blat < _bMinLat) _bMinLat = _blat;
+      if (_blat > _bMaxLat) _bMaxLat = _blat;
+      if (_blon < _bMinLon) _bMinLon = _blon;
+      if (_blon > _bMaxLon) _bMaxLon = _blon;
+    }
+  }
+  // One synchronous pass + ONE bulk add. Measured ~0.5 s for 13.9K ways —
+  // acceptable once, on first toggle, behind the progress bar. (Timer-chunked
+  // variants are throttled to a crawl in background tabs, and per-polyline
+  // addTo forces a canvas redraw cycle per add.)
+  var _polys = [];
+  for (var _wi = 0; _wi < ways.length; _wi++) {
+    var w = ways[_wi];
+    if (ltsBoundary) {
+      if (w.midLat < _bMinLat || w.midLat > _bMaxLat || w.midLon < _bMinLon || w.midLon > _bMaxLon) continue;
+      if (!pointInPolygon(w.midLat, w.midLon, ltsBoundary)) continue;
+    }
+    var style = ltsStyles[w.lts];
+    var poly = L.polyline(w.latlngs, {
+      color: style.color, weight: style.weight, opacity: style.opacity,
+      renderer: _ltsCanvas, interactive: true
+    });
+    poly._ltsWay = w;
+    poly.bindPopup(function(layer) { return ltsPopupHtml(layer._ltsWay); },
+                   { className: 'custom-popup' });
+    _polys.push(poly);
+  }
+  ltsLayer.addLayer(L.featureGroup(_polys));
+  console.timeEnd('lts-render');
+  console.log('LTS render: ' + _polys.length + ' in-city ways drawn of ' + ways.length);
+}
 
 
 
@@ -481,15 +1042,32 @@ function vreIcon() {
   });
 }
 
-var metroStations = [["Capitol Heights",38.88947364509957,-76.91181036987324,"Blue, Silver"],["Morgan Blvd",38.89384271894684,-76.86807701012852,"Blue, Silver"],["Georgia Av-Petworth",38.93673042776485,-77.0240963194374,"Green"],["Takoma",38.97606859536789,-77.01822668370461,"Red"],["Glenmont",39.06177340385493,-77.05363670050019,"Red"],["Wheaton",39.03857837817611,-77.05059261404884,"Red"],["Forest Glen",39.0154907454333,-77.04334457062289,"Red"],["Silver Spring",38.99385202592017,-77.0314556406093,"Red"],["Brookland-CUA",38.93320655043596,-76.99461839008426,"Red"],["Fort Totten",38.95186452079273,-77.00226188561602,"Red, Green"],["Hyattsville Crossing",38.965320852148366,-76.95588643532157,"Green"],["West Hyattsville",38.9550833320107,-76.9696345277459,"Green"],["Benning Rd",38.89098346444878,-76.93836713183956,"Blue, Silver"],["Addison Rd",38.88675560606926,-76.89411015967787,"Blue, Silver"],["Deanwood",38.90821173609622,-76.93527505555184,"Orange"],["New Carrollton",38.94794658507355,-76.8720709299903,"Orange"],["Landover",38.93359549158313,-76.89125227308489,"Orange"],["Cheverly",38.916676199689206,-76.91664191064928,"Orange"],["Downtown Largo",38.90060751272325,-76.84455386851297,"Blue, Silver"],["NoMa-Gallaudet U",38.90734198841132,-77.00293702233398,"Red"],["Rosslyn",38.895993194834425,-77.0709435184858,"Blue, Orange, Silver"],["Arlington Cemetery",38.88455148225562,-77.06310030021126,"Blue"],["Dupont Circle",38.909624550603745,-77.04340018574949,"Red"],["Pentagon",38.86956635281896,-77.05378700960848,"Blue, Yellow"],["Crystal City",38.85784652007716,-77.05028425200949,"Blue, Yellow"],["Navy Yard-Ballpark",38.876436220973126,-77.00509013353769,"Green"],["Shaw-Howard U",38.913492404915544,-77.021989057026,"Green"],["Southern Av",38.84074205274483,-76.97540770676949,"Green"],["Greenbelt",39.011197866648395,-76.91120478112464,"Green"],["Tenleytown-AU",38.94842425965637,-77.07936443385607,"Red"],["West Falls Church",38.90088956959796,-77.18910022781752,"Orange"],["Dunn Loring",38.88342370809883,-77.22811690434962,"Orange"],["Vienna",38.87761596799268,-77.27262687166663,"Orange"],["Friendship Heights",38.959491669557686,-77.0849981197672,"Red"],["Shady Grove",39.11999462430735,-77.1644993960137,"Red"],["Rockville",39.08431946559542,-77.14614537651765,"Red"],["Twinbrook",39.062461901833714,-77.12084109377543,"Red"],["North Bethesda",39.04817169196119,-77.11282490444509,"Red"],["Grosvenor-Strathmore",39.02929558974703,-77.1038318440643,"Red"],["Medical Center",38.999218702779835,-77.09680315431751,"Red"],["Bethesda",38.98444447310993,-77.09404227452335,"Red"],["Foggy Bottom-GWU",38.90079144505054,-77.05028237428787,"Blue, Orange, Silver"],["Court House",38.89095456462205,-77.08531762231972,"Orange, Silver"],["Clarendon",38.886778449421314,-77.095426392729,"Orange, Silver"],["East Falls Church",38.88606086827725,-77.15685137132219,"Orange, Silver"],["Virginia Sq-GMU",38.88326313505046,-77.10351325341495,"Orange, Silver"],["Ballston-MU",38.88233339676137,-77.1114377244646,"Orange, Silver"],["Farragut West",38.90139602871745,-77.04070000701537,"Blue, Orange, Silver"],["Farragut North",38.9032511087239,-77.03964760207185,"Red"],["Woodley Park",38.92513240264589,-77.05236805695218,"Red"],["L'Enfant Plaza",38.88494361369266,-77.02190397687565,"Green, Yellow, Orange, Blue, Silver"],["Smithsonian",38.88794498602858,-77.02838872743743,"Blue, Orange, Silver"],["Pentagon City",38.86190156827998,-77.05957183097759,"Blue, Yellow"],["Federal Triangle",38.89319619425478,-77.02803501837434,"Blue, Orange, Silver"],["Archives",38.89367300759914,-77.02191667674717,"Green, Yellow"],["Waterfront",38.87641865259862,-77.01750970106086,"Green"],["Ronald Reagan Washington National Airport",38.853392259899124,-77.0441438518568,"Blue, Yellow"],["Van Dorn St",38.79937664587364,-77.12912365873845,"Blue"],["Franconia-Springfield",38.766485076423216,-77.16820826830684,"Blue"],["Federal Center SW",38.88516202631708,-77.01587279208577,"Blue, Orange, Silver"],["Judiciary Sq",38.896765988825514,-77.01753528311069,"Red"],["Capitol South",38.88515902540222,-77.00553741530261,"Blue, Orange, Silver"],["Metro Center",38.89835157305975,-77.02796744931332,"Red, Blue, Orange, Silver"],["Gallery Place",38.89840066560136,-77.02194344586677,"Red, Green, Yellow"],["Mt Vernon Sq",38.90645237100581,-77.0219518549255,"Green, Yellow"],["U St",38.91697137307454,-77.02750047954025,"Green"],["Union Station",38.897788958188315,-77.00743927311136,"Red"],["Congress Heights",38.84536924663021,-76.98825165774487,"Green"],["Naylor Rd",38.85104887689837,-76.95683057241578,"Green"],["Suitland",38.84410529316549,-76.93230177634575,"Green"],["Branch Av",38.826935243743016,-76.91222944256286,"Green"],["Braddock Rd",38.8142186446352,-77.05375605721764,"Blue, Yellow"],["King St-Old Town",38.806695865431514,-77.06102111755808,"Blue, Yellow"],["Huntington",38.793866569740466,-77.07536793442131,"Yellow"],["Anacostia",38.86293990363583,-76.99552524849776,"Green"],["Eastern Market",38.884691204920315,-76.99598392840818,"Blue, Orange, Silver"],["Potomac Av",38.881356950035965,-76.98549980090698,"Blue, Orange, Silver"],["Stadium-Armory",38.88672382345175,-76.97717964177653,"Blue, Orange, Silver"],["Rhode Island Av",38.92108000811022,-76.99595294164605,"Red"],["Minnesota Av",38.89919901288103,-76.94675000046715,"Orange"],["Van Ness-UDC",38.94411803158345,-77.06340632275311,"Red"],["Cleveland Park",38.93606046656004,-77.05872069425023,"Red"],["Columbia Heights",38.92904662022503,-77.03271625686939,"Green"],["Spring Hill",38.92895962745084,-77.24156035279073,"Silver"],["Greensboro",38.92096317614983,-77.23388019715787,"Silver"],["Tysons",38.92068205293983,-77.22171803643003,"Silver"],["McLean",38.92452954966262,-77.21008129427837,"Silver"],["Wiehle-Reston East",38.94774066319087,-77.34006221574613,"Silver"],["Reston Town Center",38.953003832096336,-77.36056455049747,"Silver"],["Herndon",38.95251361887431,-77.38178365397364,"Silver"],["Innovation Center",38.959601379561995,-77.41455221719326,"Silver"],["Washington Dulles International Airport",38.956544862128816,-77.44458049853188,"Silver"],["Loudoun Gateway",38.99060651090379,-77.46073100985923,"Silver"],["Ashburn",39.00597771107059,-77.49227690442623,"Silver"],["Potomac Yard",38.83400589969316,-77.04640439983753,"Blue, Yellow"],["College Park-U of Md",38.97871962957047,-76.92825553407668,"Green"],["McPherson Sq",38.90139602923961,-77.03457509602646,"Blue, Orange, Silver"],["Eisenhower Av",38.800409410724185,-77.07113293430498,"Yellow"]];
+var metroStations = [];  // filled from data/metro_stations.json (gated source 'metro')
 
 var vreStations = [["L'Enfant",38.885998044203056,-77.02233733921759,"VREMF"],["Lorton",38.71503877385101,-77.21455520354422,"VREF"],["Manassas Park",38.76481358441525,-77.44062289359292,"VREM"],["Rolling Road",38.79459921032952,-77.25856585596526,"VREM"],["Manassas",38.749953090645185,-77.47267544412134,"VREM"],["Broad Run/Airport",38.72709234107275,-77.52829615759839,"VREM"],["Alexandria",38.80629017087424,-77.06144945342807,"VREMF"],["Leeland Road",38.34701080471698,-77.43708375299163,"VREF"],["Crystal City",38.85917738539553,-77.04856734399115,"VREMF"],["Franconia/Springfield",38.76598744978053,-77.16843973067697,"VREF"],["Rippon",38.614053771862054,-77.25461232588297,"VREF"],["Brooke",38.386532761567885,-77.38257877604745,"VREF"],["Spotsylvania",38.220397355406334,-77.44031460901309,"VREF"],["Backlick Road",38.79694891050215,-77.18403698284634,"VREM"],["Union Station",38.898068502427726,-77.00659824990007,"VREMF"],["Burke Centre",38.797407879415346,-77.29870880042627,"VREM"],["Fredericksburg",38.298076542371476,-77.45704378086239,"VREF"],["Quantico",38.52187438707916,-77.2929338366811,"VREF"],["Woodbridge",38.65889844595316,-77.24756239166707,"VREF"]];
 
-metroStations.forEach(function(s) {
-  L.marker([s[1], s[2]], { icon: metroIcon(), zIndexOffset: 500 })
-    .bindPopup('<div><span class="tag tag-metro">Metro</span><h4>' + s[0] + '</h4><p style="margin:4px 0 0;color:#555;font-size:12px;">Lines: ' + s[3] + '</p></div>', { className: 'custom-popup' })
-    .addTo(railLayer);
-});
+fetch('data/metro_stations.json')
+  .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  .then(function(j) {
+    metroStations = j.stations;
+    var MLC = {Red:'#BF0D3E',Orange:'#ED8B00',Silver:'#919D9D',Blue:'#009CDE',Yellow:'#FFD100',Green:'#00B140'};
+    metroStations.forEach(function(s) {
+      var r = s[5] || {};
+      var chips = s[3].split(', ').map(function(l){ return '<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+(MLC[l]||'#888')+';margin-right:3px;vertical-align:middle;"></span>'+l; }).join('&nbsp;&nbsp;');
+      var pk = (r.pk_all||r.pk_short) ? ((r.pk_all||0)+(r.pk_short||0)).toLocaleString()+' spaces' : 'None';
+      var rid = r.cy ? '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eee;font-size:12px;"><b>'+r.cy.toLocaleString()+'</b> avg weekday entries ('+r.cyyear+')'+(r.per?'<br>&#8776; <b>'+r.per.toLocaleString()+'</b> per entrance':'')+'</div>' : '';
+      var html = '<div style="min-width:208px;"><span class="tag tag-metro">Metro</span> <b style="font-size:14px;">'+s[0]+'</b> <span style="color:#999;font-size:11px;">'+s[4]+'</span>'
+        + '<div style="margin:4px 0;font-size:12px;">'+chips+'</div>'
+        + (r.addr ? '<div style="color:#777;font-size:11px;margin-bottom:5px;">'+r.addr+'</div>' : '')
+        + '<div style="font-size:12px;line-height:1.55;border-top:1px solid #eee;padding-top:5px;">Entrances: <b>'+(r.ent||'—')+'</b> &nbsp;&middot;&nbsp; Parking: <b>'+pk+'</b><br>First / last train: <b>'+(r.first||'—')+' – '+(r.last||'—')+'</b></div>'
+        + rid + '</div>';
+      L.marker([s[1], s[2]], { icon: metroIcon(), zIndexOffset: 500 })
+        .bindPopup(html, { className: 'custom-popup' })
+        .addTo(railLayer);
+    });
+  })
+  .catch(function(err) { console.error('[METRO] sidecar failed:', err); })
+  .finally(function() { sourceReady('metro'); });
 
 vreStations.forEach(function(s) {
   var lineName = s[3] === 'VREMF' ? 'Manassas & Fredericksburg' : (s[3] === 'VREM' ? 'Manassas' : 'Fredericksburg');
@@ -497,6 +1075,30 @@ vreStations.forEach(function(s) {
     .bindPopup('<div><span class="tag tag-vre">VRE</span><h4>' + s[0] + '</h4><p style="margin:4px 0 0;color:#555;font-size:12px;">Line: ' + lineName + '</p></div>', { className: 'custom-popup' })
     .addTo(railLayer);
 });
+
+// ══════════════════════════════════════════════════════
+// METRO STATION ENTRANCES (lazy; data/metro_entrances.json)
+// ══════════════════════════════════════════════════════
+
+var metroEntrancesLayer = L.layerGroup();
+(function() {
+  var _entLoaded = false;
+  function loadEntrances() {
+    if (_entLoaded) return;
+    _entLoaded = true;
+    fetch('data/metro_entrances.json')
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function(j) {
+        j.entrances.forEach(function(e) {
+          L.circleMarker([e[0], e[1]], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#6b4423', fillOpacity: 0.95 })
+            .bindPopup('<div><span class="tag tag-metro">Metro</span><h4>' + e[2] + ' — entrance</h4>' + (e[3] ? '<p style="margin:4px 0 0;color:#555;font-size:12px;">' + e[3] + '</p>' : '') + '</div>', { className: 'custom-popup' })
+            .addTo(metroEntrancesLayer);
+        });
+      })
+      .catch(function(err) { _entLoaded = false; console.error('[ENTRANCES] sidecar failed:', err); });
+  }
+  map.on('layeradd', function(ev) { if (ev.layer === metroEntrancesLayer) loadEntrances(); });
+})();
 
 // ══════════════════════════════════════════════════════
 // EDUCATIONAL INSTITUTIONS
@@ -529,7 +1131,7 @@ eduInstitutions.forEach(function(s) {
 // DOCKLESS MOBILITY EQUITY AREAS
 // ══════════════════════════════════════════════════════
 
-var equityLayer = L.layerGroup().addTo(map);
+var equityLayer = L.layerGroup();
 var equityColors = ['#f59e0b', '#e11d48', '#7c3aed'];
 
 (function() {
@@ -548,9 +1150,9 @@ var equityColors = ['#f59e0b', '#e11d48', '#7c3aed'];
           layer.bindPopup('<div><span class="tag tag-equity">Equity Area</span><h4>' + (p.EquitySAPP || '') + '</h4><p style="margin:4px 0 0;color:#555;font-size:12px;">' + (p.Descriptio || '') + '<br>Deployment target: ' + (p.DeployPerc || 'N/A') + '</p></div>', { className: 'custom-popup' });
         }
       }).addTo(equityLayer);
-      checkAnalysisReady();
+      sourceReady('equity');
     })
-    .catch(function(err) { console.error('Equity load error:', err); checkAnalysisReady(); });
+    .catch(function(err) { console.error('Equity load error:', err); sourceReady('equity'); });
 })();
 
 // ══════════════════════════════════════════════════════
@@ -581,9 +1183,63 @@ function corralIcon() {
           .addTo(corralLayer);
       });
       analysisData.corralCentroids = centroids;
-      checkAnalysisReady();
+      sourceReady('corrals');
     })
-    .catch(function(err) { console.error('Corral load error:', err); checkAnalysisReady(); });
+    .catch(function(err) { console.error('Corral load error:', err); sourceReady('corrals'); });
+})();
+
+// ── Scooter route volume (Populus dashboard export, baked sidecar) ──
+// Bins, palette (BEE_HIVE_7), and label rounding replicate the Populus
+// public dashboard exactly. Precomputed offline into the baked sidecar.
+// Lazy: fetched on first toggle, same pattern as the LTS layer.
+var scooterTripsLayer = L.layerGroup();
+(function() {
+  var _scooterLoaded = false;
+  function loadScooterRoutes() {
+    if (_scooterLoaded) return;
+    _scooterLoaded = true;
+    progressShow();
+    fetch('data/populus/scooter_routes.json')
+      .then(function(r) { return r.json(); })
+      .then(function(gj) {
+        var bins = gj.meta.bins; // [{value,min,max,color}] 1-based classes
+        var groups = {};
+        gj.features.forEach(function(f) {
+          (groups[f.properties.c] = groups[f.properties.c] || []).push(
+            f.geometry.coordinates.map(function(c) { return [c[1], c[0]]; }));
+        });
+        for (var k = 1; k <= bins.length; k++) {
+          if (!groups[k] || !groups[k].length) continue;
+          var ml = L.polyline(groups[k], { color: bins[k - 1].color, weight: 2.5, opacity: 0.85 });
+          ml._scooterLabel = bins[k - 1].min + '&ndash;' + bins[k - 1].max + ' ' + gj.meta.legend_title.toLowerCase();
+          ml.addTo(scooterTripsLayer);
+        }
+        // Fill the legend sub-rows from the baked bins
+        var legendDiv = document.getElementById('scooter-legend');
+        if (legendDiv) {
+          var rows = gj.meta.legend_title;
+          bins.forEach(function(b) {
+            rows += '<br><span class="legend-line" style="background:' + b.color + ';"></span>' + b.min + '&ndash;' + b.max;
+          });
+          legendDiv.innerHTML = rows;
+        }
+        scooterTripsLayer.on('click', function(e) {
+          if (e.layer && e.layer._scooterLabel) {
+            L.popup({ className: 'custom-popup' })
+              .setLatLng(e.latlng)
+              .setContent('<div><span class="tag tag-bike">Scooter Routes</span><h4>' + e.layer._scooterLabel + '</h4>' +
+                '<div style="font-size:10.5px;color:#888;">Populus, cumulative 2020&ndash;2026. Counts are edge traversals, not unique trips; low-volume streets omitted upstream.</div></div>')
+              .openOn(map);
+          }
+        });
+        console.log('Scooter routes: ' + gj.features.length + ' edges in ' + bins.length + ' classes');
+        progressHide();
+      })
+      .catch(function(err) { console.error('Scooter routes load error:', err); progressHide(); });
+  }
+  map.on('layeradd', function(e) {
+    if (e.layer === scooterTripsLayer) loadScooterRoutes();
+  });
 })();
 
 // ══════════════════════════════════════════════════════
@@ -596,6 +1252,9 @@ var zoningLayers = {
   highdensity: L.layerGroup(), meddensity: L.layerGroup(), cdd: L.layerGroup(),
   waterfront: L.layerGroup()
 };
+// Parent group for the legend's nested zoning rows (buildings pattern):
+// sub-groups live inside this; only the parent is added/removed from the map
+var zoningLayer = L.layerGroup();
 
 var ZONE_DESC = {
   'CC':'Commercial Community','CD':'Commercial Downtown',
@@ -734,6 +1393,123 @@ var bikeStyles = {
 })();
 
 // ══════════════════════════════════════════════════════
+// REGIONAL BICYCLE NETWORK (surrounding jurisdictions via OSM)
+// Tags based on CyclOSM rendering spec (cyclosm-cartocss-style)
+// ══════════════════════════════════════════════════════
+
+var regionalBikeRenderer = L.canvas({ padding: 0.5 });
+var regionalBikeLayer = L.layerGroup();
+
+// Pre-baked regional bike data: 8,855 ways, polyline-encoded
+// Format: [typeCode, name, encodedPolyline]
+// typeCode: 0=off-street, 1=lane, 2=shared, 3=other
+var REGIONAL_BIKE_DATA_RAW = null; // loaded from textarea on first use
+
+// Lazy-load regional bike network: decode in Web Worker, render 4 multi-polylines
+(function() {
+  var _bikeLoaded = false;
+
+  var TYPE_NAMES = ['Off-street / Separated', 'Bike lane', 'Shared / low-speed', 'Bicycle access'];
+  var TYPE_STYLES = [
+    { color: '#047857', weight: 3, opacity: 0.85, dashArray: null, renderer: regionalBikeRenderer },
+    { color: '#10b981', weight: 2.5, opacity: 0.8, dashArray: null, renderer: regionalBikeRenderer },
+    { color: '#6ee7b7', weight: 2, opacity: 0.7, dashArray: '6 4', renderer: regionalBikeRenderer },
+    { color: '#6ee7b7', weight: 1.5, opacity: 0.6, dashArray: '4 4', renderer: regionalBikeRenderer }
+  ];
+
+  // Worker decodes all polylines off-thread and groups by type
+  var decodeWorkerSrc =
+    'self.onmessage=function(ev){' +
+    'var data=JSON.parse(ev.data),groups=[[],[],[],[]];' +
+    'function dec(s){var c=[],i=0,lat=0,lng=0;while(i<s.length){var b,sh=0,r=0;' +
+    'do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5;}while(b>=32);' +
+    'lat+=(r&1)?~(r>>1):(r>>1);sh=0;r=0;' +
+    'do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5;}while(b>=32);' +
+    'lng+=(r&1)?~(r>>1):(r>>1);c.push([lat/1e5,lng/1e5]);}return c;}' +
+    'for(var i=0;i<data.length;i++){var e=data[i],tc=e[0],enc=e.length===3?e[2]:e[1];' +
+    'var co=dec(enc);if(co.length>=2)groups[tc].push(co);}' +
+    'self.postMessage(groups);};';
+
+  function loadBikeData() {
+    if (_bikeLoaded) return;
+    _bikeLoaded = true;
+    progressShow();
+    fetch('data/regional_bike_network.json')
+      .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+      .then(function(rawData) { progressHide(); decodeBikeData(rawData); })
+      .catch(function(err) { progressHide(); _bikeLoaded = false; console.error('[BIKE] regional network sidecar failed:', err); });
+  }
+
+  // Decode path: raw JSON string in, polylines out
+  function decodeBikeData(rawData) {
+    try {
+      var blob = new Blob([decodeWorkerSrc], { type: 'application/javascript' });
+      var w = new Worker(URL.createObjectURL(blob));
+      w.onmessage = function(ev) {
+        var groups = ev.data;
+        var t = 0;
+        function addNext() {
+          while (t < 4 && groups[t].length === 0) t++;
+          if (t >= 4) { w.terminate(); return; }
+          var line = L.polyline(groups[t], TYPE_STYLES[t]);
+          line._bikeTypeName = TYPE_NAMES[t];
+          line.addTo(regionalBikeLayer);
+          t++;
+          requestAnimationFrame(addNext);
+        }
+        requestAnimationFrame(addNext);
+      };
+      // Pass raw JSON string — worker does JSON.parse + decode off-thread
+      w.postMessage(rawData);
+    } catch (e) {
+      // Fallback: decode on main thread if Workers unavailable
+      function decodePoly(str) {
+        var coords = [], idx = 0, lat = 0, lng = 0;
+        while (idx < str.length) {
+          var b, shift = 0, result = 0;
+          do { b = str.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+          lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+          shift = 0; result = 0;
+          do { b = str.charCodeAt(idx++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+          lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+          coords.push([lat / 1e5, lng / 1e5]);
+        }
+        return coords;
+      }
+      var data = JSON.parse(rawData);
+      var groups = [[], [], [], []];
+      for (var i = 0; i < data.length; i++) {
+        var entry = data[i];
+        var tc = entry[0], enc = entry.length === 3 ? entry[2] : entry[1];
+        var co = decodePoly(enc);
+        if (co.length >= 2) groups[tc].push(co);
+      }
+      for (var t = 0; t < 4; t++) {
+        if (groups[t].length === 0) continue;
+        var line = L.polyline(groups[t], TYPE_STYLES[t]);
+        line._bikeTypeName = TYPE_NAMES[t];
+        line.addTo(regionalBikeLayer);
+      }
+    }
+  }
+
+  // Click handler for the 4 multi-polylines
+  regionalBikeLayer.on('click', function(e) {
+    if (e.layer && e.layer._bikeTypeName) {
+      L.popup({ className: 'custom-popup' })
+        .setLatLng(e.latlng)
+        .setContent('<div><span class="tag tag-bike">Regional Bike</span><h4>' + e.layer._bikeTypeName + '</h4></div>')
+        .openOn(map);
+    }
+  });
+
+  // Hook into the layer toggle — load data on first activation
+  map.on('layeradd', function(e) {
+    if (e.layer === regionalBikeLayer) loadBikeData();
+  });
+})();
+
+// ══════════════════════════════════════════════════════
 // POPULATION DENSITY (Census Blocks)
 // Doubles as residential density context + analysis input
 // ══════════════════════════════════════════════════════
@@ -765,7 +1541,7 @@ function getPopColor(ppa) {
       .then(function(geojson) {
         if (!geojson.features || geojson.features.length === 0) {
           analysisData.popBlocks = allBlocks;
-          checkAnalysisReady();
+          sourceReady('popBlocks');
           return;
         }
         geojson.features.forEach(function(f) {
@@ -785,16 +1561,16 @@ function getPopColor(ppa) {
             layer.bindPopup('<div><span class="tag tag-analysis">Census Block</span><h4>' + Math.round(p.Ppl_Per_Ac || 0) + ' people/acre</h4><p style="margin:4px 0 0;color:#555;font-size:12px;">Population: ' + (p.TAPERSONS || 0) + '<br>Area: ' + Math.round((p.Acres || 0) * 10) / 10 + ' acres</p></div>', { className: 'custom-popup' });
           }
         }).addTo(popDensityLayer);
-        // Build employment layer by matching census block GEOIDs to LODES data
-        addEmploymentFromBlock(geojson);
+        // Build employment layer once the LODES sidecar lands (per page)
+        _sourcePromise.lodes.then(function() { addEmploymentFromBlock(geojson); });
         if (geojson.features.length === PAGE_SIZE) {
           setTimeout(function() { loadPopPage(offset + PAGE_SIZE); }, 100);
         } else {
           analysisData.popBlocks = allBlocks;
-          checkAnalysisReady();
+          sourceReady('popBlocks');
         }
       })
-      .catch(function(err) { console.error('Pop density error:', err); checkAnalysisReady(); });
+      .catch(function(err) { console.error('Pop density error:', err); sourceReady('popBlocks'); });
   }
   loadPopPage(0);
 })();
@@ -808,12 +1584,13 @@ function getPopColor(ppa) {
 
 var employmentLayer = L.layerGroup();
 
-// Embedded LODES data - blocks with 10+ jobs
-var LODES_DATA = [["515102007052003",8166,0,33,0,142,11,7705],["515102001023006",3416,11,26,3245,130,0,0],["515102001043005",2772,4,2538,6,28,18,0],["515102006001000",1958,0,42,0,27,119,604],["515102002021004",1718,0,0,0,1470,89,0],["515102004031003",1463,14,227,0,16,2,10],["515102007053005",1404,0,860,0,0,36,0],["515102001101002",1375,25,338,37,48,0,755],["515102019002026",1320,0,248,9,18,19,0],["515102004081001",1234,6,53,25,0,118,0],["515102007051004",1184,0,329,3,9,96,189],["515102004031006",1171,60,36,9,5,2,0],["515102004094004",1121,557,12,0,323,24,0],["515102007011013",1040,0,285,3,40,78,0],["515102018053005",1040,0,484,13,0,19,8],["515102019002018",1031,22,242,0,85,86,62],["515102018022001",905,0,213,1,3,231,0],["515102018054000",886,2,323,8,13,25,2],["515102018042005",826,593,49,0,12,144,0],["515102007051001",710,119,108,0,2,0,0],["515102018053007",706,0,7,0,25,0,0],["515102007043012",679,0,147,0,36,0,3],["515102007041001",647,5,38,0,27,52,267],["515102019001013",612,5,132,0,8,44,214],["515102007011003",593,0,0,0,0,0,31],["515102001064003",576,0,0,338,234,0,0],["515102018053011",574,0,282,0,0,34,0],["515102019002006",567,0,252,0,1,31,12],["515102018051006",565,35,78,0,359,20,0],["515102016023001",538,5,7,241,138,7,0],["515102019002027",526,0,166,6,182,45,0],["515102008022000",515,2,2,194,51,0,0],["515102019001004",506,0,0,0,0,0,490],["515102008021000",499,134,47,73,64,130,15],["515102019002001",494,27,374,0,7,0,0],["515102004062000",469,144,32,12,24,148,56],["515102002012002",464,197,2,22,9,135,0],["515102019002017",454,32,114,15,83,7,1],["515102001062002",453,0,0,0,429,0,1],["515102019002028",450,57,74,0,38,18,1],["515102018052001",437,0,314,0,10,0,0],["515102019001016",436,3,48,0,13,322,0],["515102019001005",432,21,30,0,0,45,232],["515102002013009",421,26,1,0,341,2,0],["515102006001007",405,0,155,0,0,17,0],["515102005002004",404,199,2,0,47,99,0],["515102012052001",404,103,10,0,23,113,1],["515102015001004",400,0,2,0,354,0,0],["515102007053003",370,242,63,0,0,2,0],["515102019001025",368,35,266,0,0,12,20],["515102018051010",363,3,171,0,0,37,0],["515102007043010",359,13,195,1,24,114,0],["515102007053010",357,11,8,0,0,40,0],["515102019001014",353,40,150,0,0,0,23],["515102007053004",349,0,3,0,0,9,0],["515102004063000",345,1,99,14,59,0,0],["515102003052002",342,24,64,0,46,79,19],["515102019001027",321,56,54,1,0,161,0],["515102001063000",315,4,0,0,0,0,0],["515102010003006",311,0,62,0,32,0,0],["515102018053013",311,0,48,7,1,0,0],["515102007031011",297,0,0,0,0,0,0],["515102001022000",295,0,3,0,83,79,1],["515102010003008",292,0,50,4,20,3,0],["515102018051007",291,105,21,0,0,0,0],["515102007053007",290,5,46,41,5,25,0],["515102012061001",287,19,0,0,2,58,0],["515102012051000",286,179,0,0,0,0,0],["515102019001009",284,17,18,4,65,53,1],["515102004061003",283,0,11,2,83,15,0],["515102002012010",279,0,0,216,1,57,0],["515102013001004",279,11,77,0,0,0,1],["515102019001022",274,32,0,0,0,174,0],["515102019002015",272,0,264,0,0,0,0],["515102019002002",254,22,66,4,0,2,23],["515102018031003",253,0,0,0,0,0,251],["515102019002019",253,0,33,0,0,0,0],["515102007011002",247,72,166,0,0,0,0],["515102004093000",244,167,1,0,1,7,0],["515102019001017",243,41,56,0,0,55,0],["515102007031004",240,0,57,5,7,67,0],["515102008011002",239,75,8,16,16,0,0],["515102001081003",234,0,34,0,92,98,0],["515102004031011",227,59,0,0,0,0,0],["515102019001008",223,32,54,0,0,112,0],["515102006004008",222,1,0,0,2,0,0],["515102004083000",221,65,0,0,0,113,0],["515102019001007",221,25,26,0,4,50,0],["515102007043007",220,10,68,0,15,0,0],["515102018021003",220,0,83,0,0,0,78],["515102001111002",219,48,5,0,40,61,0],["515102019001029",218,1,19,0,0,127,0],["515102002012007",214,165,0,4,16,1,0],["515102018032005",214,2,46,29,0,0,0],["515102004061004",210,210,0,0,0,0,0],["515102019002000",208,52,92,0,0,13,0],["515102019001010",207,29,100,0,0,49,0],["515102012063003",206,34,0,5,0,45,0],["515102018051001",206,8,42,0,9,82,0],["515102019001001",204,17,0,27,0,111,0],["515102018042006",202,142,0,0,0,27,0],["515102009001007",196,76,0,0,0,85,0],["515102019001012",193,34,1,0,4,133,0],["515102013003002",190,14,24,53,55,0,0],["515102018051000",188,0,69,6,9,44,0],["515102013001013",187,0,16,0,171,0,0],["515102019001019",186,0,139,0,0,0,0],["515102001102003",185,7,28,0,12,0,36],["515102018043016",185,0,166,0,4,0,0],["515102018053003",183,0,29,0,5,0,0],["515102019001021",183,1,95,0,19,19,0],["515102018032013",179,0,91,29,34,0,1],["515102019001031",174,3,28,0,0,104,0],["515102020011014",172,0,0,0,0,160,0],["515102007052002",168,7,4,0,0,112,0],["515102006004007",166,0,0,0,0,0,0],["515102001043003",164,0,0,0,0,160,0],["515102019001011",162,67,14,0,3,15,1],["515102014001009",160,5,57,0,1,10,0],["515102014001018",160,0,0,0,0,159,0],["515102018052006",158,12,37,0,0,30,0],["515102003052003",157,118,0,0,0,11,0],["515102012042005",157,0,44,0,18,0,0],["515102019002005",156,10,32,0,13,15,0],["515102012041003",155,90,0,0,0,59,0],["515102019002016",155,0,60,3,7,0,0],["515102007011005",151,30,5,11,0,0,0],["515102018052005",151,0,35,1,22,0,0],["515102002013005",149,0,8,0,120,0,16],["515102018022003",149,0,86,0,0,0,0],["515102001081001",147,0,84,0,6,4,0],["515102018021014",147,0,46,0,0,0,0],["515102001064001",145,34,0,0,5,94,0],["515102012063002",145,7,0,43,0,52,0],["515102004041009",143,0,1,0,2,0,0],["515102006003001",143,3,66,0,12,0,0],["515102020011008",142,3,113,0,2,9,1],["515102007031000",141,0,44,0,12,0,0],["515102014001016",141,10,80,0,0,26,0],["515102019001018",141,0,62,0,53,4,0],["515102018021000",140,0,21,0,3,0,0],["515102001021000",138,74,0,0,0,47,0],["515102009001009",135,0,56,51,0,0,0],["515102016013001",135,11,6,0,0,69,0],["515102020021011",135,63,40,6,0,0,0],["515102018051009",131,6,10,0,30,0,0],["515102018042012",129,122,0,0,0,0,0],["515102004082000",128,16,0,0,0,29,0],["515102018052009",128,0,81,0,13,0,0],["515102003052001",124,45,0,0,0,1,0],["515102004072000",123,10,5,0,2,1,0],["515102009002017",123,0,0,0,102,0,0],["515102015003000",123,12,9,0,0,82,0],["515102009001003",121,109,5,0,0,0,0],["515102019002009",119,16,14,0,0,72,0],["515102020011006",119,0,20,0,10,0,0],["515102007043002",118,16,0,0,18,0,0],["515102004091000",114,29,4,0,13,15,0],["515102013004000",114,0,12,0,0,0,0],["515102019001023",111,13,15,2,0,63,0],["515102019002007",111,4,22,0,13,12,0],["515102003011003",108,0,30,0,2,64,0],["515102016021001",108,0,3,0,0,62,0],["515102007011004",106,2,0,0,10,2,0],["515102018022011",106,9,0,3,0,0,0],["515102020021015",106,0,7,97,1,0,0],["515102006001001",105,0,0,0,66,39,0],["515102009001008",104,88,16,0,0,0,0],["515102018053008",103,0,67,5,1,0,0],["515102019002010",103,11,13,0,0,17,0],["515102001063001",100,1,5,0,94,0,0],["515102020013009",100,16,54,0,1,0,0],["515102012042017",99,0,7,0,0,6,1],["515102018052012",98,0,0,0,2,0,90],["515102001063002",97,0,1,0,93,2,0],["515102012042011",97,0,0,0,0,0,0],["515102004031007",95,0,10,0,0,21,0],["515102009003006",95,0,2,0,0,90,0],["515102018022014",93,7,13,1,0,43,0],["515102006001002",92,0,0,0,0,0,0],["515102001043002",91,0,11,0,46,0,0],["515102018051005",90,0,22,0,20,0,0],["515102020011013",90,0,0,0,0,0,0],["515102007043008",89,0,0,0,0,31,0],["515102013002020",89,0,36,0,0,50,0],["515102007043006",88,87,0,0,0,0,0],["515102006004004",87,7,0,0,52,17,0],["515102020012006",87,6,3,0,7,0,0],["515102004094002",85,0,12,0,0,34,0],["515102013004006",85,19,14,0,0,52,0],["515102001081000",84,14,6,0,0,11,0],["515102019001015",84,29,38,0,1,5,8],["515102007033007",83,6,0,7,4,50,0],["515102016012000",83,0,9,0,0,0,0],["515102016011012",81,0,51,0,14,0,0],["515102002012003",79,0,0,0,0,0,0],["515102019002029",79,0,16,29,18,0,0],["515102007051002",78,6,4,0,0,0,0],["515102013001012",78,15,4,0,11,44,0],["515102016013002",76,0,29,0,0,0,0],["515102019002003",76,0,12,0,0,12,0],["515102004031002",75,0,0,0,0,0,0],["515102007011006",75,0,54,1,0,0,0],["515102018022008",75,0,9,1,12,0,0],["515102016011000",72,0,0,0,9,39,0],["515102016011002",72,0,0,0,72,0,0],["515102001052000",71,15,0,0,10,0,0],["515102003012000",71,0,8,0,3,0,0],["515102008023000",71,0,3,0,0,0,0],["515102014002000",71,10,0,0,0,0,0],["515102019001028",70,1,7,0,0,55,0],["515102019001033",70,2,6,0,0,0,10],["515102018053012",69,3,0,0,0,46,0],["515102018022013",68,0,1,0,19,0,0],["515102012042015",67,1,0,0,34,0,0],["515102018022009",67,0,0,0,0,10,0],["515102009001004",66,23,0,0,0,5,0],["515102012023000",66,18,7,0,4,0,0],["515102016012010",65,4,0,0,0,0,0],["515102016021004",65,0,0,0,0,59,1],["515102004092002",64,7,0,0,2,30,0],["515102005003001",64,26,0,0,11,12,0],["515102009003008",64,0,0,0,0,0,0],["515102007043013",63,0,0,8,0,0,0],["515102008023006",62,0,4,0,0,0,0],["515102016012002",62,0,35,0,0,0,0],["515102016021005",62,1,7,0,19,30,0],["515102013004004",60,55,1,0,0,0,0],["515102007032004",59,0,10,0,12,0,0],["515102013004007",59,21,0,0,5,0,0],["515102001021001",57,0,51,0,0,0,0],["515102018042016",54,0,0,0,0,0,0],["515102019001024",54,20,0,0,0,34,0],["515102018043008",52,0,0,0,0,0,0],["515102002012013",51,0,0,0,0,47,0],["515102004064000",51,18,0,0,0,0,0],["515102009001015",51,49,0,0,0,0,0],["515102020011000",51,4,16,0,0,11,0],["515102020011011",51,0,3,0,0,0,0],["515102012024000",50,0,20,0,0,0,0],["515102007042000",49],["515102009003005",49],["515102019002023",49],["515102003043002",48],["515102016012005",48],["515102003021002",46],["515102013002007",46],["515102001112000",45],["515102007043005",45],["515102002021000",44],["515102004041004",44],["515102004041011",44],["515102013002013",44],["515102016011001",44],["515102013001003",43],["515102013002000",43],["515102013002006",43],["515102006002000",42],["515102016014003",42],["515102018021005",42],["515102001042001",41],["515102001043010",41],["515102003042000",41],["515102016023000",41],["515102018022018",41],["515102018032001",41],["515102019002008",41],["515102020012012",41],["515102014001010",40],["515102020022003",40],["515102007053009",39],["515102014001004",39],["515102015003004",39],["515102016021002",39],["515102020012007",39],["515102012041002",38],["515102015003011",38],["515102004042020",37],["515102013002019",37],["515102014004008",37],["515102018053001",37],["515102009004001",36],["515102003051000",35],["515102014002009",35],["515102018021006",35],["515102002021001",34],["515102014001017",34],["515102002013008",31],["515102004031009",31],["515102012042018",31],["515102016012013",31],["515102018032012",31],["515102018053006",31],["515102007031006",30],["515102009004007",30],["515102016012003",30],["515102016014001",30],["515102018022017",30],["515102002011003",29],["515102004071000",29],["515102008012024",29],["515102013001000",29],["515102013002001",29],["515102003021000",28],["515102012042008",28],["515102016011009",28],["515102016022004",28],["515102018041018",28],["515102009003003",27],["515102010001000",27],["515102014001001",27],["515102018042013",27],["515102018043003",27],["515102018051008",27],["515102001091002",26],["515102014001011",26],["515102014002007",26],["515102016022005",26],["515102018053009",26],["515102011002015",25],["515102012041000",25],["515102016012012",25],["515102001102000",24],["515102012042002",24],["515102013002002",24],["515102014001000",24],["515102014003000",24],["515102019001002",24],["515102020012008",24],["515102012041006",23],["515102012051001",23],["515102001112001",22],["515102002021002",22],["515102002022004",22],["515102013004003",22],["515102014002002",22],["515102018022004",22],["515102020013008",22],["515102001113000",21],["515102018022016",21],["515102018032000",21],["515102003041000",20],["515102007033000",20],["515102009001014",20],["515102011003000",20],["515102011003004",20],["515102003021012",19],["515102004042017",19],["515102011001002",19],["515102011003001",19],["515102012063000",19],["515102014004000",19],["515102018041009",19],["515102019001003",19],["515102001061001",18],["515102004073000",18],["515102016012011",18],["515102018041007",18],["515102020013005",18],["515102001092000",17],["515102002022002",17],["515102004041016",17],["515102009004003",17],["515102010001003",17],["515102011002023",17],["515102018021007",17],["515102018043022",17],["515102020012009",17],["515102006002001",16],["515102009003001",16],["515102013002014",16],["515102020011002",16],["515102020021009",16],["515102007041002",15],["515102014001012",15],["515102016014000",15],["515102020011007",15],["515102001093002",14],["515102004042011",14],["515102007032001",14],["515102007041000",14],["515102018032006",14],["515102018052010",14],["515102020012001",14],["515102020021002",14],["515102007033001",13],["515102008012001",13],["515102012062000",13],["515102013003001",13],["515102014001025",13],["515102015003017",13],["515102016011013",13],["515102019001026",13],["515102019002013",13],["515102010003000",12],["515102012022002",12],["515102013002008",12],["515102016011007",12],["515102016021003",12],["515102020011005",12],["515102001051000",11],["515102001101003",11],["515102004042021",11],["515102007032003",11],["515102008021002",11],["515102012042014",11],["515102016012006",11],["515102005003000",10],["515102009003010",10],["515102011002025",10],["515102013001002",10],["515102013002018",10],["515102013004005",10],["515102014002003",10],["515102015003012",10],["515102018041019",10],["515102018052008",10],["515102020012000",10]];
-
-// Build GEOID → employment lookup
+// LODES blocks (10+ jobs) — moved to data/lodes_employment.json (gated source 'lodes')
 var empLookup = {};
-LODES_DATA.forEach(function(d) { empLookup[d[0]] = d; });
+fetch('data/lodes_employment.json')
+  .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  .then(function(j) { j.blocks.forEach(function(d) { empLookup[d[0]] = d; }); })
+  .catch(function(err) { console.error('[LODES] sidecar failed:', err); })
+  .finally(function() { sourceReady('lodes'); });
 
 function getEmpColor(jobs) {
   if (jobs <= 0) return 'transparent';
@@ -859,14 +1636,41 @@ function addEmploymentFromBlock(geojson) {
 }
 
 // ══════════════════════════════════════════════════════
-// RIDERSHIP DATA (Capital Bikeshare Jul–Dec 2024, 2.6M trips)
-// Format: [stationId, name, lat, lng, starts, ends, avgDurMin, memberPct, ebikePct]
+// RIDERSHIP DATA — Capital Bikeshare station panel (data/cabi/station_ridership.json;
+// window in the file's meta). Loaded as a gated source, positional format:
+// [stationId, name, lat, lng, starts, ends, avgDurMin, memberPct, ebikePct]
 // ══════════════════════════════════════════════════════
 
-var RIDERSHIP_DATA = [["31007", "Crystal City Metro / 18th St & S Bell St", 38.8578, -77.0517, 6529, 6616, 12.9, 70, 31], ["31002", "Crystal Dr & 20th St S", 38.8564, -77.0492, 6099, 6325, 21.2, 53, 33], ["31000", "Eads St & 15th St S", 38.8598, -77.0532, 5167, 5180, 17.2, 65, 33], ["31969", "Braddock Rd Metro South", 38.8135, -77.0537, 4813, 4821, 10.4, 66, 31], ["31011", "Crystal Dr & 23rd St S", 38.8529, -77.0497, 4252, 4373, 17.3, 62, 27], ["31041", "Prince St & Union St", 38.8031, -77.0404, 3491, 4278, 35.3, 35, 38], ["31098", "King St Metro North / Cameron St", 38.807, -77.0598, 3398, 3544, 15.8, 61, 35], ["31042", "Market Square / King St & Royal St", 38.8047, -77.0434, 3084, 3636, 24.6, 47, 33], ["31013", "Eads St & 22nd St S", 38.8544, -77.0534, 3267, 3366, 16.6, 70, 29], ["31091", "Joyce St & 16th St S", 38.8593, -77.0633, 3316, 3280, 12.5, 72, 35], ["31929", "Mt Vernon Trail & S. Washington St.", 38.7931, -77.0494, 3243, 3351, 33.2, 38, 33], ["31979", "Potomac Yard Metro South", 38.8334, -77.0478, 3089, 3155, 14, 66, 25], ["31959", "Main Line Blvd & E Glebe", 38.8324, -77.0498, 2975, 3026, 15.4, 58, 29], ["31960", "Commonwealth and Reed", 38.8368, -77.0573, 2724, 2864, 20.2, 72, 24], ["31968", "King St & N Pitt St", 38.8048, -77.0447, 2444, 2637, 19.5, 55, 35], ["31009", "Crystal Dr & 27th St S", 38.8485, -77.0515, 2430, 2459, 20, 50, 26], ["31004", "Aurora Hills Cmty Ctr / 18th St & S Hayes St", 38.8579, -77.0595, 2403, 2477, 15, 70, 32], ["31060", "S Arlington Mill Dr & Campbell Ave", 38.8423, -77.0896, 2297, 2499, 23.3, 51, 34], ["31012", "Clark St & 26th St S", 38.8507, -77.0515, 2268, 2305, 13, 73, 38], ["31010", "S Glebe Rd & Potomac Ave", 38.8426, -77.0502, 2258, 2263, 17.7, 59, 27], ["31935", "National Airport", 38.8529, -77.0459, 2247, 2184, 27.3, 61, 58], ["31087", "Monroe Ave & Leslie Ave", 38.8209, -77.0531, 2008, 2107, 12.7, 66, 29], ["31918", "Madison St & Fairfax St", 38.8124, -77.0407, 1961, 2140, 29.5, 48, 26], ["31052", "Potomac Ave & 35th St S", 38.844, -77.0505, 1996, 2070, 15.3, 56, 37], ["31055", "28th St & S Meade St", 38.8462, -77.0693, 1834, 2116, 19.9, 69, 29], ["31085", "Mount Vernon Ave & E Nelson Ave", 38.8201, -77.0576, 1917, 1997, 12.2, 66, 25], ["31056", "S Troy St & 26th St S", 38.848, -77.0751, 1859, 2051, 19.7, 64, 36], ["31084", "Ballenger Ave & Dulaney St", 38.8027, -77.0636, 1907, 1906, 17.2, 77, 34], ["31082", "Eisenhower Ave & Mill Race Ln", 38.8011, -77.069, 1927, 1878, 19.9, 63, 45], ["31910", "Potomac Ave & Main Line Blvd", 38.8227, -77.0493, 1880, 1905, 13.6, 64, 33], ["31068", "Arlington Mill Cmty Center / Columbia Pike & S Dinwiddie St", 38.8563, -77.1115, 1766, 1986, 25.1, 75, 29], ["31981", "Columbia Pike & W&OD Trail ", 38.8566, -77.1096, 1773, 1939, 30.7, 68, 20], ["31086", "Mount Vernon Ave & E Del Ray Ave", 38.8259, -77.0585, 1826, 1880, 15, 63, 30], ["31044", "King St & Patrick St", 38.8053, -77.0499, 1741, 1952, 21.6, 45, 31], ["31045", "Commerce St & Fayette St", 38.8056, -77.0529, 1775, 1884, 15.8, 56, 37], ["31938", "23rd St S & Hayes St", 38.853, -77.0595, 1784, 1806, 12.5, 67, 30], ["31970", "First St & Fayette St", 38.817, -77.0501, 1825, 1730, 12.8, 54, 36], ["31048", "King St Metro South", 38.8058, -77.0606, 1735, 1717, 15.3, 60, 26], ["31043", "St Asaph & Pendleton St", 38.8107, -77.0446, 1621, 1804, 16.9, 60, 33], ["31931", "N Pitt St & Montgomery St", 38.814, -77.0428, 1524, 1774, 20.9, 46, 38], ["31083", "Potomac Greens Dr & Slaters Ln", 38.8218, -77.0475, 1523, 1522, 16.3, 66, 24], ["31903", "Royal St & Wilkes St", 38.7993, -77.0447, 1411, 1625, 27.1, 55, 24], ["31097", "Saint Asaph St & Madison St", 38.8127, -77.0441, 1364, 1534, 19.8, 52, 29], ["31059", "S Four Mile Run Dr & Walter Reed Dr", 38.8474, -77.0954, 1381, 1478, 20.5, 63, 30], ["31916", "Potomac Ave & Swann Ave", 38.8295, -77.0478, 1419, 1395, 21.9, 56, 14], ["31907", "Franklin St & S Washington St", 38.7981, -77.0487, 1292, 1429, 26.6, 53, 34], ["31933", "Duke St & Strand (Robinson Terminal)", 38.8019, -77.0403, 1193, 1485, 31.6, 36, 41], ["31944", "S Clark St & 33rd St", 38.845, -77.052, 1315, 1325, 14.6, 51, 32], ["31047", "Braddock Rd Metro North", 38.8146, -77.0528, 1309, 1314, 14.4, 64, 27], ["31033", "Barcroft Community Center", 38.8503, -77.101, 1209, 1372, 22.2, 62, 32], ["31913", "Commonwealth Ave & E Monroe Ave", 38.8201, -77.0628, 1230, 1338, 13.5, 67, 38], ["31974", "Mandeville Ln & Stovall St", 38.8029, -77.0726, 1274, 1248, 18.6, 55, 43], ["31909", "Mount Vernon Ave & Four Mile Run Park", 38.8434, -77.064, 1145, 1222, 21.3, 59, 33], ["31076", "S Randolph St & Campbell Ave", 38.8407, -77.0887, 1108, 1205, 23.2, 59, 35], ["31088", "Mount Vernon Ave & Kennedy St", 38.8331, -77.0598, 1088, 1140, 17.4, 58, 31], ["31915", "Powhatan St & Bashford Ln", 38.8187, -77.0478, 1077, 1114, 17.9, 58, 31], ["31081", "Duke St & John Carlyle St", 38.8044, -77.0609, 1108, 1030, 14.6, 65, 26], ["31923", "Columbia Pike & S George Mason Dr", 38.8593, -77.102, 1033, 1102, 23.1, 77, 31], ["31955", "King St & Peyton St", 38.806, -77.0559, 1030, 1092, 18.4, 47, 28], ["31057", "S Four Mile Run Dr & Shirlington Rd", 38.8444, -77.0859, 1008, 1111, 28.6, 51, 28], ["31951", "8th Rd & S Frederick St", 38.857, -77.1163, 1014, 1096, 25.8, 85, 26], ["31956", "Reed & Edison", 38.8373, -77.0609, 958, 1051, 16.2, 71, 23], ["31983", "Virginia Tech / University Dr & Potomac Ave", 38.8388, -77.0485, 946, 967, 16.6, 73, 24], ["31963", "Holmes Run Pkwy & N Pickett St", 38.8143, -77.1189, 833, 955, 28.7, 37, 23], ["31054", "Wakefield High School", 38.8471, -77.1126, 872, 905, 17.2, 68, 54], ["31985", "Canal Center Plaza & Fairfax St", 38.8147, -77.0401, 752, 887, 30, 50, 27], ["31099", "Madison St & N Henry St", 38.8135, -77.0495, 814, 816, 14.4, 61, 26], ["31945", "Columbia Pike & S Greenbrier St", 38.854, -77.1181, 742, 819, 20.5, 71, 41], ["31912", "Mount Vernon Ave & Bruce St", 38.8413, -77.0631, 748, 799, 19.5, 72, 36], ["31046", "Henry St & Pendleton St", 38.8115, -77.0503, 762, 775, 17.9, 48, 35], ["31972", "S Wakefield St & 28th St S", 38.844, -77.0981, 723, 759, 25.8, 49, 30], ["31061", "S Kenmore St & 24th St S", 38.8485, -77.0849, 673, 741, 17, 66, 57], ["31914", "Lee Center", 38.7976, -77.0538, 685, 667, 18.1, 76, 39], ["31986", "Richmond Hwy & Swann Ave", 38.8292, -77.051, 684, 645, 17.8, 66, 28], ["31906", "Commonwealth Ave & Oak St", 38.8127, -77.0617, 619, 650, 16.9, 58, 20], ["31928", "N. Beauregard St. & Berkley St.", 38.8415, -77.1077, 637, 621, 20.9, 57, 33], ["31958", "S Washington St & Wilkes St", 38.8007, -77.048, 538, 674, 22.3, 51, 33], ["31930", "Eisenhower Ave & Ike Dr", 38.8027, -77.0825, 523, 542, 24.8, 36, 33], ["31063", "S George Mason Dr & S Four Mile Run Dr", 38.8522, -77.105, 484, 550, 21.4, 62, 35], ["31966", "Duke St & Jordan St", 38.8122, -77.1099, 395, 494, 25.2, 42, 36], ["31941", "N Hampton Dr & Ford Ave", 38.8373, -77.1061, 411, 455, 24.3, 52, 44], ["31922", "Potomac Greens Dr & Carpenter Rd", 38.8311, -77.0461, 430, 403, 16.7, 62, 19], ["31927", "Wheeler Ave & S. Floyd St.", 38.8082, -77.1008, 409, 418, 22.4, 61, 18], ["31001", "Brenman Park Dr & Somervelle St", 38.8092, -77.1162, 407, 408, 29.2, 27, 19], ["31962", "King St & W Braddock Rd", 38.8277, -77.089, 377, 401, 17.9, 58, 38], ["31932", "Van Dorn Metro", 38.8001, -77.1299, 375, 384, 23.2, 48, 42], ["31946", "Kenmore Ave & Seminary Rd", 38.8289, -77.1106, 383, 358, 19.2, 52, 31], ["31199", "Martha Custis Dr & Lyons Ln", 38.8419, -77.0821, 375, 355, 27.2, 64, 59], ["31953", "S Pickett St & Shillings St", 38.8045, -77.1323, 276, 334, 24.3, 44, 39], ["31984", "Four Mile Rd & Milan Dr", 38.843, -77.0689, 264, 320, 20, 56, 55], ["31908", "Radford & Osage St", 38.8285, -77.0861, 297, 255, 21.8, 57, 39], ["31954", "S Jordan St & Venable St", 38.8114, -77.11, 234, 247, 26.6, 43, 32], ["31957", "King St & Kenwood Ave", 38.8248, -77.0851, 256, 223, 12.6, 66, 37], ["31943", "N Howard St & Taney Ave", 38.8158, -77.11, 226, 250, 25.9, 38, 31], ["31072", "31st St & S Woodrow St", 38.8378, -77.0935, 220, 239, 30, 70, 45], ["31961", "Fillmore & Bisdorf", 38.8386, -77.1162, 209, 217, 25.9, 51, 41], ["32101", "Witter Field", 38.8055, -77.0788, 197, 222, 15.2, 66, 56], ["31967", "S Reynolds St & Edsall Rd", 38.8096, -77.1289, 164, 193, 30.3, 47, 35], ["31987", "Reading Ave & Merton Ct", 38.8304, -77.1261, 164, 185, 29.7, 49, 46], ["31942", "Whiting & Lane Dr", 38.8097, -77.1358, 178, 168, 31.4, 42, 26], ["32315", "Huntington Ave & Old Richmond Hwy ", 38.7905, -77.0634, 137, 160, 21.4, 51, 45], ["31952", "N Howard St & N Imboden St", 38.8185, -77.1056, 123, 106, 22.2, 53, 44], ["32310", "Huntington Metro North", 38.7956, -77.0752, 123, 95, 27.2, 41, 33], ["31989", "Eisenhower Ave & Warburton St", 38.8033, -77.1195, 100, 104, 27.3, 56, 35], ["31964", "Virginia Theological Seminary", 38.8202, -77.0939, 107, 88, 22.2, 26, 31], ["32314", "Huntington Ave & Farrington Ave ", 38.7951, -77.0721, 92, 91, 30.6, 38, 42], ["32313", "Huntington Ave & Metroview Pkwy", 38.7972, -77.0749, 72, 66, 20, 35, 39]];
+var RIDERSHIP_DATA = [];
+var RIDERSHIP_WINDOW = '';
+var RIDERSHIP_CAL = '';
+function fmtInstallMonth(ym) {
+  if (!ym) return '\u2014';
+  var M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return M[parseInt(ym.slice(5), 10) - 1] + ' ' + ym.slice(0, 4);
+}
+// The three trip-total rows + install date shared by every station popup.
+// Labels come from the sidecar meta so they can never drift from the data.
+function tripRows(w12, cal, alltime, installYm, bold) {
+  var b = bold ? ['<b>', '</b>'] : ['', ''];
+  return '<br>Trips (' + RIDERSHIP_WINDOW + '): ' + b[0] + w12.toLocaleString() + b[1] +
+         '<br>Trips (' + RIDERSHIP_CAL + '): ' + cal.toLocaleString() +
+         '<br>All-time trips: ' + alltime.toLocaleString() +
+         '<br>Installed: ' + fmtInstallMonth(installYm);
+}
+fetch('data/cabi/station_ridership.json')
+  .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+  .then(function(j) {
+    RIDERSHIP_DATA = j.rows;
+    RIDERSHIP_WINDOW = j.meta.window_label;
+    RIDERSHIP_CAL = j.meta.cal_label;
+    RIDERSHIP_DATA.forEach(function(r) { ridershipLookup[r[0]] = r; });
+  })
+  .catch(function(err) { console.error('[RIDERSHIP] sidecar failed:', err); })
+  .finally(function() { sourceReady('ridership'); });
 
-// Top 200 OD pairs involving Alexandria stations [startId, endId, estTrips] (Jan-Dec 2025)
-var OD_PAIRS = [["31064", "31064", 3024], ["31091", "31005", 1320], ["31005", "31091", 1194], ["31929", "31929", 1077], ["31007", "31012", 657], ["31071", "31071", 651], ["31007", "31013", 621], ["31950", "31071", 606], ["31012", "31007", 603], ["31085", "31969", 603], ["31005", "31004", 585], ["31969", "31085", 573], ["31062", "31064", 570], ["31041", "31041", 546], ["31969", "31087", 546], ["31068", "31068", 534], ["31913", "31969", 522], ["31071", "31002", 510], ["31938", "31005", 501], ["31249", "31064", 495], ["31013", "31007", 495], ["31970", "31969", 489], ["31910", "31979", 486], ["31003", "31071", 486], ["31003", "31003", 483], ["31071", "31950", 483], ["31002", "31002", 483], ["31981", "31981", 465], ["31959", "31910", 462], ["31064", "31249", 459], ["31007", "31011", 456], ["31011", "31007", 453], ["31002", "31071", 450], ["31087", "31969", 447], ["31024", "31078", 444], ["31064", "31062", 444], ["31000", "31007", 435], ["31969", "31913", 435], ["31963", "31963", 435], ["31006", "31071", 432], ["31005", "31938", 423], ["31055", "31056", 423], ["31960", "31960", 420], ["31056", "31055", 408], ["31071", "31003", 405], ["31004", "31005", 399], ["31071", "31013", 396], ["31071", "31006", 396], ["31007", "31009", 396], ["31060", "31060", 393], ["31064", "31002", 390], ["31000", "31011", 378], ["31005", "31005", 372], ["31979", "31910", 369], ["31007", "31000", 363], ["31078", "31024", 363], ["31006", "31000", 363], ["31005", "31006", 363], ["31074", "31074", 351], ["31033", "31033", 351], ["31009", "31007", 351], ["31086", "31085", 348], ["31006", "31002", 342], ["31071", "31005", 339], ["31910", "31959", 333], ["31013", "31071", 333], ["31005", "31071", 330], ["31006", "31006", 330], ["31071", "31011", 324], ["31922", "31083", 321], ["31929", "31042", 315], ["31075", "31073", 315], ["31056", "31056", 312], ["31006", "31013", 309], ["31042", "31098", 309], ["31073", "31075", 306], ["31042", "31042", 306], ["31918", "31918", 306], ["31000", "31002", 303], ["31045", "31098", 303], ["31968", "31098", 294], ["31011", "31000", 291], ["31002", "31052", 291], ["31938", "31007", 291], ["31002", "31000", 288], ["31013", "31006", 288], ["31951", "31951", 285], ["31024", "31074", 285], ["31006", "31091", 285], ["31091", "31091", 282], ["31060", "31059", 282], ["31083", "31922", 282], ["31042", "31929", 279], ["31007", "31007", 279], ["31005", "31056", 279], ["31002", "31006", 276], ["31000", "31000", 273], ["31007", "31071", 270], ["31011", "31071", 267], ["31005", "31002", 264], ["31969", "31915", 264], ["31071", "31004", 264], ["31052", "31979", 264], ["31059", "31060", 261], ["31082", "31084", 255], ["31091", "31006", 255], ["31974", "31082", 252], ["31064", "31007", 252], ["31011", "31002", 252], ["31013", "31013", 249], ["31969", "31970", 249], ["31071", "31007", 246], ["31007", "31944", 246], ["31009", "31009", 246], ["31002", "31064", 243], ["31011", "31011", 243], ["31004", "31006", 240], ["31007", "31006", 240], ["31057", "31057", 240], ["31006", "31004", 240], ["31006", "31005", 240], ["31052", "31002", 237], ["31098", "31041", 237], ["31055", "31055", 237], ["31039", "31075", 234], ["31098", "31968", 234], ["31007", "31052", 231], ["31000", "31006", 231], ["31969", "31918", 225], ["31002", "31003", 225], ["31010", "31979", 225], ["31011", "31052", 222], ["31071", "31000", 222], ["31071", "31012", 222], ["31000", "31071", 222], ["31007", "31938", 219], ["31064", "31258", 219], ["31098", "31098", 219], ["31960", "31003", 216], ["31001", "31001", 216], ["31085", "31086", 213], ["31002", "31009", 213], ["31903", "31903", 210], ["31979", "31010", 210], ["31969", "31968", 210], ["31915", "31969", 207], ["31000", "31013", 207], ["31003", "31006", 207], ["31929", "32423", 207], ["31037", "31078", 204], ["31979", "31087", 201], ["31968", "31969", 201], ["31969", "31086", 201], ["31012", "31000", 201], ["31005", "31011", 201], ["31013", "31000", 201], ["31010", "31010", 201], ["31003", "31950", 201], ["31950", "31003", 198], ["31011", "31003", 198], ["31003", "31960", 198], ["31083", "31969", 198], ["31082", "31974", 198], ["31041", "31929", 195], ["31909", "31909", 195], ["31003", "31011", 195], ["31075", "31039", 195], ["31003", "31007", 195], ["31041", "31098", 195], ["31098", "31042", 192], ["31064", "31041", 192], ["31969", "31097", 189], ["31005", "31000", 189], ["31084", "31082", 189], ["31082", "31082", 189], ["31007", "31950", 189], ["31003", "31005", 186], ["31007", "31003", 186], ["31086", "31969", 186], ["31944", "31007", 186], ["31088", "31007", 186], ["31004", "31071", 183], ["31058", "31058", 180], ["31944", "31002", 180], ["31044", "31098", 180], ["31249", "31071", 180], ["31968", "31968", 180], ["31006", "31938", 177], ["31011", "31006", 177], ["31011", "31005", 177], ["31059", "31059", 174], ["31000", "31091", 174], ["31068", "31951", 174], ["31043", "31969", 174], ["31931", "31969", 174], ["31002", "31011", 174], ["31916", "31916", 174], ["31945", "31945", 171], ["31056", "31005", 171], ["31090", "31090", 171]];
+// OD pairs live in data/cabi/od_pairs.json (top 300 Alexandria-touching pairs).
+// Fetched lazily when the flow-viz feature lands.
 
 // Scooter aggregate data (Populus, Alexandria, 2020–2026)
 var SCOOTER_DATA = {
@@ -874,16 +1678,16 @@ var SCOOTER_DATA = {
   districts: { 7: 675919, 6: 670795, 1: 107874, 2: 103629, 4: 86452, 3: 79455, 5: 67397 }
 };
 
-// Build ridership lookup
+// Ridership lookup — filled by the sidecar fetch above
 var ridershipLookup = {};
-RIDERSHIP_DATA.forEach(function(r) { ridershipLookup[r[0]] = r; });
 
 // ══════════════════════════════════════════════════════
 // ANALYSIS LAYERS (computed after all data loads)
 // ══════════════════════════════════════════════════════
 
 var newStationLayer = L.layerGroup();
-var ridershipLayer = L.layerGroup(); // trips/dock/day choropleth
+var ridershipTpddLayer = L.layerGroup(); // trips/dock/day
+var ridershipTotalLayer = L.layerGroup(); // total trips/year
 var xgbLayer = L.layerGroup(); // Demand forecast (gravity model)
 var dockOptLayer = L.layerGroup(); // Dock optimization overlay
 var ltsLayer = L.layerGroup(); // Level of Traffic Stress network
@@ -1022,13 +1826,20 @@ function computeActivityIndex(lat, lon, conn, empCents, popBlocks) {
 }
 
 function runAllAnalyses() {
+  // Defer all analysis to idle time — none of it is visible by default
+  var ric = window.requestIdleCallback || function(cb) { setTimeout(cb, 200); };
+  ric(function() { _runAllAnalysesImpl(); }, { timeout: 5000 });
+}
+function _runAllAnalysesImpl() {
+  console.log('[ANALYSIS] _runAllAnalysesImpl starting');
   var stations = analysisData.alexStations;
   var equity = analysisData.equityFeatures;
   var corrals = analysisData.corralCentroids;
   var blocks = analysisData.popBlocks;
-  if (!stations || !equity || !corrals || !blocks) return;
+  if (!stations || !equity || !corrals || !blocks) { console.log('[ANALYSIS] ABORTED: missing data', {stations:!!stations, equity:!!equity, corrals:!!corrals, blocks:!!blocks}); return; }
 
   // ── Coverage stats (used in summary) ──
+  console.time('coverage-stats');
   var coveredPop = 0, uncoveredPop = 0, totalPop = 0;
   blocks.forEach(function(block) {
     if (block.persons <= 0) return;
@@ -1040,6 +1851,7 @@ function runAllAnalyses() {
     }
     uncoveredPop += block.persons;
   });
+  console.timeEnd('coverage-stats');
 
   // ══════════════════════════════════════════════════════
   // 6. GRAVITY-BASED DEMAND MODEL
@@ -1058,27 +1870,10 @@ function runAllAnalyses() {
     var capacityLookup = {};
     stations.forEach(function(s) { capacityLookup[s.short_name || s.name] = s.capacity; });
 
-    // ── 6b. Render LTS network on ltsLayer (Alexandria only) ──
-    ltsLayer.clearLayers();
-    var ltsBoundary = analysisData.cityBoundary;
-    if (osmNet.segments && osmNet.segments.length > 0) {
-      for (var si = 0; si < osmNet.segments.length; si++) {
-        var seg = osmNet.segments[si];
-        // Clip to Alexandria boundary
-        if (ltsBoundary && !pointInPolygon(seg.midLat, seg.midLon, ltsBoundary)) continue;
-        var ltsColor, ltsWeight;
-        if (seg.lts === 1) { ltsColor = '#22c55e'; ltsWeight = 3; }
-        else if (seg.lts === 2) { ltsColor = '#3b82f6'; ltsWeight = 2.5; }
-        else if (seg.lts === 3) { ltsColor = '#f97316'; ltsWeight = 2; }
-        else { ltsColor = '#dc2626'; ltsWeight = 1.5; }
-        L.polyline([[seg.lat1, seg.lon1], [seg.lat2, seg.lon2]], {
-          color: ltsColor, weight: ltsWeight, opacity: 0.6
-        }).bindPopup(
-          '<div><b>' + (seg.highway || 'road') + '</b><br>LTS ' + seg.lts + '</div>',
-          { className: 'custom-popup' }
-        ).addTo(ltsLayer);
-      }
-    }
+    // ── 6b. LTS rendering moved to renderLtsNetwork() — network now loads
+    // lazily on first LTS toggle, so it is no longer available here. Note:
+    // osmNet above is therefore empty at analysis time; connectivity/barrier
+    // features degrade until the model is rebuilt offline (planned).
 
     // ── 6c. OLS via normal equations: β = (X'X)^(-1) X'y ──
     function olsFit(X, y) {
@@ -1120,61 +1915,72 @@ function runAllAnalyses() {
         if (haversine(lat, lon, bldgs[hi].lat, bldgs[hi].lon) > 200) continue;
         if (bldgs[hi].units > maxRes) maxRes = bldgs[hi].units;
         var bu = (bldgs[hi].buse || '').toUpperCase();
-        if (bu.indexOf('COMMERCIAL') >= 0 || bu.indexOf('OFFICE') >= 0 || bu.indexOf('RETAIL') >= 0 ||
-            bu.indexOf('MIXED') >= 0 || bu.indexOf('HOTEL') >= 0 || bu.indexOf('SHOP') >= 0 ||
-            bu.indexOf('RESTAURANT') >= 0 || bu.indexOf('STORE') >= 0 ||
-            (bldgs[hi].units === 0 && (bldgs[hi].stories || 1) >= 2)) hasCommercial = true;
+        if (bu === 'COMMERCIAL' || bu === 'INDUSTRIAL' || bu === 'INSTITUTIONAL' ||
+            bu === 'MULTIPLE OR MIXED' || bu === 'MASS ASSEMBLY' || bu === 'TRANSPORTATION' ||
+            bldgs[hi].hotel > 0 || bldgs[hi].gfretail) hasCommercial = true;
       }
       return { hasLargeRes: maxRes >= 200 ? 1 : 0, hasCommercial: hasCommercial ? 1 : 0 };
     }
 
-    // ── 6d. Build training data with gravity model features ──
+    // ── 6d. Build training data with gravity model features — CHUNKED ──
     var featureNames = ['log(AI+1)', 'connectivity', 'metroProx', 'networkDensity', 'metroXai', 'hasLargeRes200m', 'hasCommercial200m'];
     var P = featureNames.length;
     var trainX = [], trainY = [], trainLabels = [], trainAI = [];
+    var _ri = 0;
 
-    RIDERSHIP_DATA.forEach(function(r) {
-      var id = r[0], name = r[1], lat = r[2], lng = r[3];
-      var starts = r[4], ends = r[5];
-      var totalTrips = starts + ends;
-      var capacity = capacityLookup[id] || 0;
-      if (capacity === 0) return;
+    function _processTrainChunk() {
+      var deadline = performance.now() + 8; // 8ms budget
+      while (_ri < RIDERSHIP_DATA.length && performance.now() < deadline) {
+        var r = RIDERSHIP_DATA[_ri]; _ri++;
+        var id = r[0], name = r[1], lat = r[2], lng = r[3];
+        var starts = r[4], ends = r[5];
+        var totalTrips = starts + ends;
+        var capacity = capacityLookup[id] || 0;
+        if (capacity === 0) continue;
 
-      var conn = computeConnectivity(lat, lng, osmNet);
-      var ai = computeActivityIndex(lat, lng, conn, empCents, blocks);
+        var conn = computeConnectivity(lat, lng, osmNet);
+        var ai = computeActivityIndex(lat, lng, conn, empCents, blocks);
 
-      var minMetroDist = 9999;
-      for (var mi = 0; mi < metroStations.length; mi++) {
-        var md = haversine(lat, lng, metroStations[mi][1], metroStations[mi][2]);
-        if (md < minMetroDist) minMetroDist = md;
+        var minMetroDist = 9999;
+        for (var mi = 0; mi < metroStations.length; mi++) {
+          var md = haversine(lat, lng, metroStations[mi][1], metroStations[mi][2]);
+          if (md < minMetroDist) minMetroDist = md;
+        }
+        for (var vi = 0; vi < vreStations.length; vi++) {
+          var vd = haversine(lat, lng, vreStations[vi][1], vreStations[vi][2]);
+          if (vd < minMetroDist) minMetroDist = vd;
+        }
+        var metroProx = 1600 / Math.max(minMetroDist, 200);
+
+        var networkDensity = 0;
+        stations.forEach(function(s) {
+          var d = haversine(lat, lng, s.lat, s.lon);
+          if (d > 10 && d <= 800) networkDensity++;
+        });
+
+        var metroXai = metroProx * Math.log(ai + 1);
+        var hl = hyperlocal200m(lat, lng);
+
+        var features = [Math.log(ai + 1), conn.score, metroProx, networkDensity, metroXai, hl.hasLargeRes, hl.hasCommercial];
+        trainX.push(features);
+        trainY.push(Math.log(totalTrips + 1));
+        trainAI.push(ai);
+        trainLabels.push({ id: id, name: name, lat: lat, lon: lng, totalTrips: totalTrips, capacity: capacity,
+          tpdd: totalTrips / capacity / DAYS, ai: ai, conn: conn, metroProx: metroProx, networkDensity: networkDensity });
       }
-      for (var vi = 0; vi < vreStations.length; vi++) {
-        var vd = haversine(lat, lng, vreStations[vi][1], vreStations[vi][2]);
-        if (vd < minMetroDist) minMetroDist = vd;
+      if (_ri < RIDERSHIP_DATA.length) {
+        setTimeout(_processTrainChunk, 0);
+      } else {
+        setTimeout(_afterTrainingData, 0);
       }
-      var metroProx = 1600 / Math.max(minMetroDist, 200);
+    }
+    // Start chunked training
+    console.log('[ANALYSIS] Starting chunked training, RIDERSHIP_DATA.length=' + RIDERSHIP_DATA.length);
+    setTimeout(_processTrainChunk, 0);
 
-      // Network density: count of other stations within 800m
-      var networkDensity = 0;
-      stations.forEach(function(s) {
-        var d = haversine(lat, lng, s.lat, s.lon);
-        if (d > 10 && d <= 800) networkDensity++;
-      });
-
-      // Metro × AI interaction: metro amplifies nearby activity
-      var metroXai = metroProx * Math.log(ai + 1);
-
-      // Hyperlocal: large residential + commercial within 200m
-      var hl = hyperlocal200m(lat, lng);
-
-      var features = [Math.log(ai + 1), conn.score, metroProx, networkDensity, metroXai, hl.hasLargeRes, hl.hasCommercial];
-      trainX.push(features);
-      trainY.push(Math.log(totalTrips + 1));
-      trainAI.push(ai);
-      trainLabels.push({ id: id, name: name, lat: lat, lng: lng, totalTrips: totalTrips, capacity: capacity,
-        tpdd: totalTrips / capacity / DAYS, ai: ai, conn: conn, metroProx: metroProx, networkDensity: networkDensity });
-    });
-
+    // ── Everything below runs AFTER training data is built ──
+    function _afterTrainingData() {
+    console.log('[ANALYSIS] _afterTrainingData called, trainX.length=' + trainX.length);
     var N = trainX.length;
     var PP = P + 1; // P features + intercept
 
@@ -1265,21 +2071,33 @@ function runAllAnalyses() {
       trainLabels: trainLabels, trainY: trainY, yhat: yhat, looPreds: looPreds
     };
 
-    // ── 6i. Grid predictions (gravity model) ──
+    // ── 6i. Grid predictions (gravity model) — CHUNKED to avoid freeze ──
     var gStep = 0.002, lStep = 0.0025;
     var gravPredictions = [];
+    var EIGHTH_MILE = 201;
+    // Pre-build list of grid cell centers
+    var _gridCells = [];
+    for (var _glat = 38.785; _glat < 38.86; _glat += gStep) {
+      for (var _glon = -77.145; _glon < -77.035; _glon += lStep) {
+        _gridCells.push([_glat + gStep / 2, _glon + lStep / 2]);
+      }
+    }
+    var _gi = 0;
+    var _boundary = analysisData.cityBoundary;
+
+    // Yield to main thread before heavy grid predictions
+    setTimeout(function() {
     xgbLayer.clearLayers();
     newStationLayer.clearLayers();
-    var EIGHTH_MILE = 201;
 
-    for (var glat = 38.785; glat < 38.86; glat += gStep) {
-      for (var glon = -77.145; glon < -77.035; glon += lStep) {
-        var clat = glat + gStep / 2, clon = glon + lStep / 2;
-        // Clip to Alexandria city boundary
-        var boundary = analysisData.cityBoundary;
-        if (boundary && !pointInPolygon(clat, clon, boundary)) continue;
+    function _processGridChunk() {
+      if (_gi === 0) console.log('[ANALYSIS] Grid predictions starting, cells=' + _gridCells.length);
+      var deadline = performance.now() + 8; // 8ms budget per frame
+      while (_gi < _gridCells.length && performance.now() < deadline) {
+        var clat = _gridCells[_gi][0], clon = _gridCells[_gi][1];
+        _gi++;
+        if (_boundary && !pointInPolygon(clat, clon, _boundary)) continue;
 
-        // Filter: require buildings within 200m
         var hasBuilt = false;
         for (var bi2 = 0; bi2 < bldgs.length; bi2++) {
           if (Math.abs(bldgs[bi2].lat - clat) > 0.002) continue;
@@ -1292,11 +2110,9 @@ function runAllAnalyses() {
         }
         if (!hasBuilt) continue;
 
-        // Compute AI and connectivity
         var gConn = computeConnectivity(clat, clon, osmNet);
         var gAI = computeActivityIndex(clat, clon, gConn, empCents, blocks);
 
-        // Metro proximity
         var gMinMetro = 9999;
         for (var mi = 0; mi < metroStations.length; mi++) {
           var md = haversine(clat, clon, metroStations[mi][1], metroStations[mi][2]);
@@ -1308,18 +2124,15 @@ function runAllAnalyses() {
         }
         var gMetroProx = 1600 / Math.max(gMinMetro, 200);
 
-        // Network density
         var gNetDens = 0;
         stations.forEach(function(s) {
           var d = haversine(clat, clon, s.lat, s.lon);
           if (d > 10 && d <= 800) gNetDens++;
         });
 
-        // Hyperlocal features for grid cell
         var gHL = hyperlocal200m(clat, clon);
         var gMetroXai = gMetroProx * Math.log(gAI + 1);
 
-        // Predict log(trips) using calibrated model
         var gFeatures = [Math.log(gAI + 1), gConn.score, gMetroProx, gNetDens, gMetroXai, gHL.hasLargeRes, gHL.hasCommercial];
         var normF = [1];
         for (var j = 0; j < P; j++) normF.push((gFeatures[j] - means[j]) / stds[j]);
@@ -1327,13 +2140,28 @@ function runAllAnalyses() {
         for (var j = 0; j < PP; j++) logPred += normF[j] * beta[j];
         var predictedTrips = Math.exp(logPred) - 1;
 
-        if (predictedTrips < 10) continue; // skip very low predictions
+        if (predictedTrips < 10) continue;
 
         gravPredictions.push({ lat: clat, lon: clon, predictedTrips: predictedTrips,
           ai: gAI, conn: gConn, metroProx: gMetroProx, networkDensity: gNetDens });
       }
+      if (_gi < _gridCells.length) {
+        setTimeout(_processGridChunk, 0);
+      } else {
+        gravPredictions.sort(function(a, b) { return b.predictedTrips - a.predictedTrips; });
+        console.log('[ANALYSIS] Grid done, gravPredictions=' + gravPredictions.length + ', calling _renderAnalysisResults');
+        setTimeout(function() { try { _renderAnalysisResults(); } catch(e) { console.error('[ANALYSIS] _renderAnalysisResults ERROR:', e); } }, 0);
+      }
     }
-    gravPredictions.sort(function(a, b) { return b.predictedTrips - a.predictedTrips; });
+
+    // Start chunked grid processing
+    _processGridChunk();
+    }, 0); // end setTimeout wrapper for grid predictions
+
+    // ── Everything below runs AFTER grid predictions complete ──
+    function _renderAnalysisResults() {
+    console.log('[ANALYSIS] _renderAnalysisResults called, gravPredictions=' + gravPredictions.length);
+    console.time('render-demand');
 
     // ── 6j. Render demand forecast on xgbLayer (purple palette) ──
     var gravMax = gravPredictions.length > 0 ? gravPredictions[0].predictedTrips : 1;
@@ -1365,7 +2193,11 @@ function runAllAnalyses() {
         { className: 'custom-popup' }
       ).addTo(xgbLayer);
     });
+    console.timeEnd('render-demand');
 
+    // Yield before activity index rendering
+    setTimeout(function() {
+    console.time('render-activity');
     // ── 6k. Render Activity Index on newStationLayer (red-green gradient) ──
     var aiValues = gravPredictions.map(function(p) { return p.ai; });
     var aiMax = aiValues.length > 0 ? Math.max.apply(null, aiValues) : 1;
@@ -1396,6 +2228,11 @@ function runAllAnalyses() {
         { className: 'custom-popup' }
       ).addTo(newStationLayer);
     });
+    console.timeEnd('render-activity');
+
+    // Yield before dock optimization + panels
+    setTimeout(function() {
+    console.time('dock-opt+panels');
 
     // ══════════════════════════════════════════════════════
     // 7. Network Analysis & Station Relocation
@@ -1620,13 +2457,16 @@ function runAllAnalyses() {
     modelPanel.innerHTML = mhtml;
 
     // ── Summary panel assembly ──
+    console.log('[ANALYSIS] Panel assembly starting');
     var citywideRate = totalPop > 0 ? Math.round(coveredPop / totalPop * 100) : 0;
     var panel = document.getElementById('analysis-panel');
+    if (!panel) { console.error('[ANALYSIS] analysis-panel element NOT FOUND'); return; }
+    console.log('[ANALYSIS] Setting panel visible');
     panel.style.display = 'block';
     var avgTpdd = trainLabels.length > 0 ? (trainLabels.reduce(function(a, b) { return { tpdd: a.tpdd + b.tpdd }; }).tpdd / trainLabels.length) : 0;
     var maxStn = trainLabels.length > 0 ? trainLabels.reduce(function(a, b) { return a.tpdd > b.tpdd ? a : b; }) : null;
     var pHtml =
-      '<h3>Analysis Summary</h3>' +
+      '<h3>Analysis Summary <span id="analysis-summary-arrow" style="float:right;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#f0f2f5;font-size:12px;font-weight:700;color:#555;line-height:1;margin-left:8px;">+</span></h3>' +
       '<div class="stat"><span class="stat-label">Citywide coverage: </span><span class="stat-value">' + citywideRate + '% of residents within &frac14; mi</span></div>' +
       '<div class="stat"><span class="stat-label">Covered pop: </span><span class="stat-value">' + coveredPop.toLocaleString() + ' / ' + totalPop.toLocaleString() + '</span></div>' +
       '<div class="stat"><span class="stat-label">Avg trips/dock/day: </span><span class="stat-value">' + (Math.round(avgTpdd * 100) / 100) + '</span></div>' +
@@ -1638,54 +2478,69 @@ function runAllAnalyses() {
     panel.appendChild(modelPanel);
     panel.appendChild(dockPanel);
 
-    // ── Update Alexandria station popups with AI + connectivity info ──
-    RIDERSHIP_DATA.forEach(function(r) {
-      var id = r[0], lat = r[2], lng = r[3];
-      var spd = window._stationPopupData && window._stationPopupData[id];
-      if (!spd) return;
-      var cap = capacityLookup[id] || 0;
-      var actual = cap > 0 ? (r[4] + r[5]) / cap / DAYS : 0;
-      var conn = computeConnectivity(lat, lng, osmNet);
-      var ai = computeActivityIndex(lat, lng, conn, empCents, blocks);
-
-      // Predict using calibrated model
-      var minMD = 9999;
-      for (var mi = 0; mi < metroStations.length; mi++) {
-        var md = haversine(lat, lng, metroStations[mi][1], metroStations[mi][2]);
-        if (md < minMD) minMD = md;
-      }
-      for (var vi = 0; vi < vreStations.length; vi++) {
-        var vd = haversine(lat, lng, vreStations[vi][1], vreStations[vi][2]);
-        if (vd < minMD) minMD = vd;
-      }
-      var mp = minMD <= 800 ? 1 : minMD <= 1600 ? 0.5 : 0;
-      var nd = 0;
-      stations.forEach(function(s) { var d = haversine(lat, lng, s.lat, s.lon); if (d > 10 && d <= 800) nd++; });
-      var gf = [Math.log(ai + 1), conn.score, mp, nd];
-      var nf = [1];
-      for (var j = 0; j < P; j++) nf.push((gf[j] - means[j]) / stds[j]);
-      var lp = 0;
-      for (var j = 0; j < PP; j++) lp += nf[j] * beta[j];
-      var predTrips = Math.exp(lp) - 1;
-
-      var featHtml = '<b>Gravity model features:</b><br>';
-      featHtml += 'Activity Index: ' + Math.round(ai) + ' | Connectivity: ' + (conn.score * 100).toFixed(0) + '%<br>';
-      featHtml += 'LTS 1: ' + conn.lts1Len + 'm | LTS 2: ' + conn.lts2Len + 'm<br>';
-      featHtml += 'LTS 3: ' + conn.lts3Len + 'm | LTS 4: ' + conn.lts4Len + 'm<br>';
-      featHtml += 'Barrier crossings: ' + conn.barrierCrossings + '<br>';
-      featHtml += 'Predicted: ' + Math.round(predTrips) + ' trips/yr';
-      if (cap > 0) featHtml += ' (actual: ' + (r[4] + r[5]) + ')';
-
-      // Update the popup content
-      var popup = spd.marker.getPopup();
-      var curContent = popup.getContent();
-      curContent = curContent.replace(
-        'id="feat-' + id + '" style="margin:4px 0 0;color:#555;font-size:11px;border-top:1px solid #e5e7eb;padding-top:4px;display:none;"',
-        'style="margin:4px 0 0;color:#555;font-size:11px;border-top:1px solid #e5e7eb;padding-top:4px;"'
-      );
-      curContent = curContent.replace('</p></div>', featHtml + '</p></div>');
-      popup.setContent(curContent);
+    // Start minimized; the h3 header toggles the full summary
+    panel.classList.add('minimized');
+    panel.querySelector('h3').addEventListener('click', function() {
+      var min = panel.classList.toggle('minimized');
+      document.getElementById('analysis-summary-arrow').textContent = min ? '+' : '−';
     });
+
+    console.timeEnd('dock-opt+panels');
+    }, 0); // end activity-index setTimeout
+    }, 0); // end dock-opt setTimeout
+
+    // ── Update Alexandria station popups with AI + connectivity info (deferred) ──
+    setTimeout(function() {
+      RIDERSHIP_DATA.forEach(function(r) {
+        var id = r[0], lat = r[2], lng = r[3];
+        var spd = window._stationPopupData && window._stationPopupData[id];
+        if (!spd) return;
+        var cap = capacityLookup[id] || 0;
+        var actual = cap > 0 ? (r[4] + r[5]) / cap / DAYS : 0;
+        var conn = computeConnectivity(lat, lng, osmNet);
+        var ai = computeActivityIndex(lat, lng, conn, empCents, blocks);
+
+        var minMD = 9999;
+        for (var mi = 0; mi < metroStations.length; mi++) {
+          var md = haversine(lat, lng, metroStations[mi][1], metroStations[mi][2]);
+          if (md < minMD) minMD = md;
+        }
+        for (var vi = 0; vi < vreStations.length; vi++) {
+          var vd = haversine(lat, lng, vreStations[vi][1], vreStations[vi][2]);
+          if (vd < minMD) minMD = vd;
+        }
+        var metroProxP = 1600 / Math.max(minMD, 200);
+        var nd = 0;
+        stations.forEach(function(s) { var d = haversine(lat, lng, s.lat, s.lon); if (d > 10 && d <= 800) nd++; });
+        var metroXaiP = metroProxP * Math.log(ai + 1);
+        var hlP = hyperlocal200m(lat, lng);
+        var gf = [Math.log(ai + 1), conn.score, metroProxP, nd, metroXaiP, hlP.hasLargeRes, hlP.hasCommercial];
+        var nf = [1];
+        for (var j = 0; j < P; j++) nf.push((gf[j] - means[j]) / stds[j]);
+        var lp = 0;
+        for (var j = 0; j < PP; j++) lp += nf[j] * beta[j];
+        var predTrips = Math.exp(lp) - 1;
+
+        var featHtml = '<b>Gravity model features:</b><br>';
+        featHtml += 'Activity Index: ' + Math.round(ai) + ' | Connectivity: ' + (conn.score * 100).toFixed(0) + '%<br>';
+        featHtml += 'LTS 1: ' + conn.lts1Len + 'm | LTS 2: ' + conn.lts2Len + 'm<br>';
+        featHtml += 'LTS 3: ' + conn.lts3Len + 'm | LTS 4: ' + conn.lts4Len + 'm<br>';
+        featHtml += 'Barrier crossings: ' + conn.barrierCrossings + '<br>';
+        featHtml += 'Predicted: ' + Math.round(predTrips) + ' trips/yr';
+        if (cap > 0) featHtml += ' (actual: ' + (r[4] + r[5]) + ')';
+
+        var popup = spd.marker.getPopup();
+        var curContent = popup.getContent();
+        curContent = curContent.replace(
+          'id="feat-' + id + '" style="margin:4px 0 0;color:#555;font-size:11px;border-top:1px solid #e5e7eb;padding-top:4px;display:none;"',
+          'style="margin:4px 0 0;color:#555;font-size:11px;border-top:1px solid #e5e7eb;padding-top:4px;"'
+        );
+        curContent = curContent.replace('</p></div>', featHtml + '</p></div>');
+        popup.setContent(curContent);
+      });
+    }, 0); // end deferred popup updates
+    } // end _renderAnalysisResults
+    } // end _afterTrainingData
   })();
 }
 
@@ -1714,23 +2569,28 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
     // Build ridership lookup for all stations
     var ridershipLookup = {};
     RIDERSHIP_DATA.forEach(function(r) {
-      ridershipLookup[r[0]] = { name: r[1], lat: r[2], lng: r[3], starts: r[4], ends: r[5], avgDur: r[6], memberPct: r[7], ebikePct: r[8] };
+      ridershipLookup[r[0]] = { name: r[1], lat: r[2], lng: r[3], starts: r[4], ends: r[5], avgDur: r[6], memberPct: r[7], ebikePct: r[8], calTrips: r[9], alltimeTrips: r[10], installed: r[11] };
     });
 
+    // ~780 DOM divIcon markers made pan/zoom choppy; a single canvas doesn't.
+    // (Trade-off: the tiny CaBi logo inside the 13px dot is gone — it was
+    // barely legible at that size anyway.)
+    var regionalCanvas = L.canvas({ padding: 0.4 });
     regionalStations.forEach(function(s) {
       var rd = ridershipLookup[s.short_name];
       var cap = s.capacity || 0;
-      var popHtml = '<div><span class="tag tag-regional">Regional Station</span><h4>' + s.name + '</h4><p style="margin:4px 0 0;color:#888;font-size:12px;">Capacity: ' + cap + ' docks';
+      var popHtml = '<div><span class="tag tag-regional">Regional CaBi Station</span><h4>' + s.name + '</h4><p style="margin:4px 0 0;color:#888;font-size:12px;">Capacity: ' + cap + ' docks';
       if (rd) {
         var totalTrips = rd.starts + rd.ends;
         var tpdd = cap > 0 ? (totalTrips / cap / 365) : 0;
-        popHtml += '<br>Total trips (2025): ' + totalTrips.toLocaleString();
+        popHtml += tripRows(totalTrips, rd.calTrips, rd.alltimeTrips, rd.installed, false);
         popHtml += '<br>Trips/dock/day: <b>' + (Math.round(tpdd * 100) / 100) + '</b>';
         popHtml += '<br>Avg duration: ' + rd.avgDur + ' min';
         popHtml += '<br>Member: ' + rd.memberPct + '% · E-bike: ' + rd.ebikePct + '%';
       }
       popHtml += '</p></div>';
-      L.marker([s.lat, s.lon], { icon: dot('#22c55e', 9) })
+      L.circleMarker([s.lat, s.lon], { renderer: regionalCanvas, radius: 6.5,
+          fillColor: '#f7a8a8', fillOpacity: 1, color: '#fff', weight: 1.5 })
         .bindPopup(popHtml, { className: 'custom-popup' })
         .addTo(regionalLayer);
     });
@@ -1741,11 +2601,11 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
     alexStations.forEach(function(s) {
       var rd = ridershipLookup[s.short_name];
       var cap = s.capacity || 0;
-      var popHtml = '<div><span class="tag tag-alex">Alexandria</span><h4>' + s.name + '</h4><p style="margin:4px 0 0;color:#888;font-size:12px;">Capacity: ' + cap + ' docks';
+      var popHtml = '<div><span class="tag tag-alex">Alexandria CaBi Station</span><h4>' + s.name + '</h4><p style="margin:4px 0 0;color:#888;font-size:12px;">Capacity: ' + cap + ' docks';
       if (rd) {
         var totalTrips = rd.starts + rd.ends;
         var tpdd = cap > 0 ? (totalTrips / cap / 365) : 0;
-        popHtml += '<br>Total trips (2025): <b>' + totalTrips.toLocaleString() + '</b>';
+        popHtml += tripRows(totalTrips, rd.calTrips, rd.alltimeTrips, rd.installed, true);
         popHtml += '<br>Trips/dock/day: <b>' + (Math.round(tpdd * 100) / 100) + '</b>';
         popHtml += '<br>Starts: ' + rd.starts.toLocaleString() + ' · Ends: ' + rd.ends.toLocaleString();
         popHtml += '<br>Net flow: ' + (rd.starts - rd.ends > 0 ? '+' : '') + (rd.starts - rd.ends);
@@ -1757,26 +2617,106 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
       // Feature data placeholder — filled after model runs
       popHtml += '</p><p id="feat-' + (s.short_name||'') + '" style="margin:4px 0 0;color:#555;font-size:11px;border-top:1px solid #e5e7eb;padding-top:4px;display:none;"></p></div>';
 
-      var marker = L.marker([s.lat, s.lon], { icon: dot('#ef4444', 13) })
+      var marker = L.marker([s.lat, s.lon], { icon: cabiDot('#ef4444', 15) })
         .bindPopup(popHtml, { className: 'custom-popup', maxWidth: 300 })
         .addTo(alexLayer);
       // Store marker reference to update popup after model runs
       window._stationPopupData[s.short_name || s.name] = { marker: marker, lat: s.lat, lon: s.lon };
     });
-    // ── Ridership Choropleth Layer ──
+    // ── Jenks Natural Breaks (Fisher-Jenks) ──
+    function jenksBreaks(data, numClasses) {
+      data = data.slice().sort(function(a, b) { return a - b; });
+      var n = data.length;
+      if (n <= numClasses) return data.concat([data[n-1]]);
+      var lowerClassLimits = [], varianceCombinations = [];
+      for (var i = 0; i <= n; i++) {
+        var row1 = [], row2 = [];
+        for (var j = 0; j <= numClasses; j++) { row1.push(0); row2.push(Infinity); }
+        lowerClassLimits.push(row1); varianceCombinations.push(row2);
+      }
+      varianceCombinations[0][0] = 0;
+      for (var cl = 1; cl <= numClasses; cl++) { lowerClassLimits[1][cl] = 1; varianceCombinations[1][cl] = 0; }
+      for (var l = 2; l <= n; l++) {
+        var sum = 0, sumSq = 0, w = 0;
+        for (var m = 1; m <= l; m++) {
+          var lm = l - m + 1;
+          var val = data[lm - 1];
+          w++; sum += val; sumSq += val * val;
+          var variance = sumSq - (sum * sum) / w;
+          if (lm > 1) {
+            for (var j = 2; j <= numClasses; j++) {
+              var newVar = variance + varianceCombinations[lm - 1][j - 1];
+              if (newVar < varianceCombinations[l][j]) {
+                lowerClassLimits[l][j] = lm;
+                varianceCombinations[l][j] = newVar;
+              }
+            }
+          }
+        }
+        lowerClassLimits[l][1] = 1;
+        varianceCombinations[l][1] = sumSq - (sum * sum) / w;
+      }
+      var breaks = [data[0]];
+      var k = n;
+      for (var j = numClasses; j >= 2; j--) {
+        var id = lowerClassLimits[k][j] - 2;
+        breaks.push(data[id]);
+        k = lowerClassLimits[k][j] - 1;
+      }
+      breaks.push(data[n - 1]);
+      breaks.sort(function(a, b) { return a - b; });
+      return breaks;
+    }
+
+    // ── Ridership Layers (two separate: trips/dock/day and total trips/year) ──
     var DAYS = 365;
     var capacityLookupRider = {};
     alexStations.forEach(function(s) { capacityLookupRider[s.short_name] = s.capacity; });
-    // Find min/max total trips for proportional sizing
-    var minTrips = Infinity, maxTrips = 0;
+
+    // Collect values for Jenks
+    var tpddValues = [], tripValues = [];
     RIDERSHIP_DATA.forEach(function(r) {
       var cap = capacityLookupRider[r[0]] || 0;
       if (cap === 0) return;
       var t = r[4] + r[5];
-      if (t < minTrips) minTrips = t;
-      if (t > maxTrips) maxTrips = t;
+      tpddValues.push(t / cap / DAYS);
+      tripValues.push(t);
     });
-    var MIN_R = 4, MAX_R = 16; // min radius matches regional dot (9px diam), max = largest circle
+
+    // Compute Jenks breaks (5 classes → 6 break points including min/max)
+    var tpddBreaks = jenksBreaks(tpddValues, 5);
+    var tripBreaks = jenksBreaks(tripValues, 5);
+    // Enforce minimum green thresholds: ≥0.15 tpdd and ≥1000 trips must be at least green
+    if (tpddBreaks[1] > 0.15) tpddBreaks[1] = 0.15;
+    if (tripBreaks[1] > 1000) tripBreaks[1] = 1000;
+    // Store for legend rendering
+    window._tpddBreaks = tpddBreaks;
+    window._tripBreaks = tripBreaks;
+
+    var RIDER_COLORS = ['#94a3b8', '#a3e635', '#fbbf24', '#f97316', '#dc2626'];
+    var minTpdd = tpddBreaks[0], maxTpdd = tpddBreaks[tpddBreaks.length - 1];
+    var minTrips = tripBreaks[0], maxTrips = tripBreaks[tripBreaks.length - 1];
+    var MIN_R = 4, MAX_R = 16;
+
+    function jenksColor(val, breaks, colors) {
+      for (var i = breaks.length - 2; i >= 1; i--) {
+        if (val >= breaks[i]) return colors[i];
+      }
+      return colors[0];
+    }
+
+    // Shared popup builder
+    function riderPopup(name, tpdd, totalTrips, cap, starts, ends, avgDur, memberPct, ebikePct, r) {
+      return '<div><span class="tag tag-alex">Alexandria CaBi Station</span><h4>' + name + '</h4>' +
+        '<p style="margin:4px 0 0;color:#555;font-size:12px;">' +
+        'Trips/dock/day: <b>' + (Math.round(tpdd * 100) / 100) + '</b>' +
+        tripRows(totalTrips, r[9], r[10], r[11], true) + '<br>' +
+        'Capacity: ' + cap + ' docks<br>' +
+        'Starts: ' + starts.toLocaleString() + ' · Ends: ' + ends.toLocaleString() + '<br>' +
+        'Net flow: ' + (starts - ends > 0 ? '+' : '') + (starts - ends) + '<br>' +
+        'Avg duration: ' + avgDur + ' min<br>' +
+        'Member: ' + memberPct + '% · E-bike: ' + ebikePct + '%</p></div>';
+    }
 
     RIDERSHIP_DATA.forEach(function(r) {
       var id = r[0], name = r[1], lat = r[2], lng = r[3];
@@ -1785,104 +2725,140 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
       var cap = capacityLookupRider[id] || 0;
       if (cap === 0) return;
       var tpdd = totalTrips / cap / DAYS;
-      // Color by trips/dock/day
-      var color;
-      if (tpdd >= 0.5) { color = '#dc2626'; }
-      else if (tpdd >= 0.3) { color = '#f97316'; }
-      else if (tpdd >= 0.15) { color = '#fbbf24'; }
-      else if (tpdd >= 0.05) { color = '#a3e635'; }
-      else { color = '#94a3b8'; }
-      // Radius proportional to total trips (sqrt scale for area proportionality)
-      var ratio = maxTrips > minTrips ? (totalTrips - minTrips) / (maxTrips - minTrips) : 0;
-      var radius = MIN_R + Math.sqrt(ratio) * (MAX_R - MIN_R);
+      var pop = riderPopup(name, tpdd, totalTrips, cap, starts, ends, avgDur, memberPct, ebikePct, r);
+
+      // ── Layer 1: Trips/dock/day — color AND size by tpdd (Jenks breaks) ──
+      var tpddColor = jenksColor(tpdd, tpddBreaks, RIDER_COLORS);
+      var tpddRatio = maxTpdd > minTpdd ? (tpdd - minTpdd) / (maxTpdd - minTpdd) : 0;
+      var tpddRadius = MIN_R + Math.sqrt(tpddRatio) * (MAX_R - MIN_R);
 
       L.circleMarker([lat, lng], {
-        radius: radius, fillColor: color, fillOpacity: 0.85,
+        radius: tpddRadius, fillColor: tpddColor, fillOpacity: 0.85,
         color: '#fff', weight: 2, opacity: 0.9
-      }).bindPopup(
-        '<div><span class="tag tag-alex">Alexandria</span><h4>' + name + '</h4>' +
-        '<p style="margin:4px 0 0;color:#555;font-size:12px;">' +
-        'Trips/dock/day: <b>' + (Math.round(tpdd * 100) / 100) + '</b><br>' +
-        'Total trips (2025): <b>' + totalTrips.toLocaleString() + '</b><br>' +
-        'Capacity: ' + cap + ' docks<br>' +
-        'Starts: ' + starts.toLocaleString() + ' · Ends: ' + ends.toLocaleString() + '<br>' +
-        'Net flow: ' + (starts - ends > 0 ? '+' : '') + (starts - ends) + '<br>' +
-        'Avg duration: ' + avgDur + ' min<br>' +
-        'Member: ' + memberPct + '% · E-bike: ' + ebikePct + '%</p></div>',
-        { className: 'custom-popup', maxWidth: 280 }
-      ).addTo(ridershipLayer);
+      }).bindPopup(pop, { className: 'custom-popup', maxWidth: 280 })
+        .addTo(ridershipTpddLayer);
+
+      // ── Layer 2: Total trips/year — color AND size by totalTrips (Jenks breaks) ──
+      var tripColor = jenksColor(totalTrips, tripBreaks, RIDER_COLORS);
+      var tripRatio = maxTrips > minTrips ? (totalTrips - minTrips) / (maxTrips - minTrips) : 0;
+      var tripRadius = MIN_R + Math.sqrt(tripRatio) * (MAX_R - MIN_R);
+
+      L.circleMarker([lat, lng], {
+        radius: tripRadius, fillColor: tripColor, fillOpacity: 0.85,
+        color: '#fff', weight: 2, opacity: 0.9
+      }).bindPopup(pop, { className: 'custom-popup', maxWidth: 280 })
+        .addTo(ridershipTotalLayer);
     });
 
 
 
-    checkAnalysisReady();
+    sourceReady('stations');
 
+
+    // ── Build Jenks legend labels ──
+    function fmtBreak(v, isTrips) {
+      if (isTrips) return v >= 1000 ? Math.round(v/100)/10 + 'k' : String(Math.round(v));
+      return (Math.round(v * 100) / 100).toString();
+    }
+    function jenksLegendItems(breaks, colors, isTrips) {
+      var html = '';
+      for (var i = colors.length - 1; i >= 0; i--) {
+        var lo = breaks[i], hi = breaks[i + 1];
+        var label = i === colors.length - 1 ? '≥' + fmtBreak(lo, isTrips)
+                  : i === 0 ? '<' + fmtBreak(hi, isTrips)
+                  : fmtBreak(lo, isTrips) + '–' + fmtBreak(hi, isTrips);
+        html += '<span class="legend-dot" style="background:' + colors[i] + ';width:8px;height:8px;"></span>' + label + ' ';
+      }
+      return html;
+    }
+    var tpddLegendHtml = jenksLegendItems(tpddBreaks, RIDER_COLORS, false);
+    var tripLegendHtml = jenksLegendItems(tripBreaks, RIDER_COLORS, true);
 
     // ── Integrated Legend + Layer Control ──
     var legend = L.control({ position: 'bottomleft' });
     legend.onAdd = function () {
       var div = L.DomUtil.create('div', 'legend-box');
+      div.id = 'legend-panel';
       L.DomEvent.disableScrollPropagation(div);
       L.DomEvent.disableClickPropagation(div);
 
       // Toggle helper: checkbox controls map layer
-      function chk(id, label, layer, checked) {
+      function chk(id, label, layer, checked, parentLayer) {
         var c = checked ? ' checked' : '';
-        if (checked && layer) map.addLayer(layer);
+        var target = parentLayer || map;
+        if (checked && layer) target.addLayer(layer);
         setTimeout(function() {
           var el = document.getElementById(id);
           if (el) el.addEventListener('change', function() {
-            if (this.checked) map.addLayer(layer); else map.removeLayer(layer);
+            if (this.checked) target.addLayer(layer); else target.removeLayer(layer);
           });
         }, 0);
         return '<div style="margin:1px 0;"><label style="cursor:pointer;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="'+id+'"'+c+' style="margin:0;accent-color:#1a1a2e;"> ' + label + '</label></div>';
       }
 
-      // Section with category-level checkbox
-      function section(catId, title, contentHtml, startOpen) {
+      // Section with category-level checkbox — all collapsed by default
+      // catChecked: whether category checkbox starts checked
+      // defaultLayers: array of layer checkbox IDs that should turn ON when category is toggled ON (null = all)
+      function section(catId, title, contentHtml, catChecked, defaultLayers) {
         setTimeout(function() {
           var catEl = document.getElementById(catId);
           if (!catEl) return;
           catEl.addEventListener('change', function() {
             var body = this.closest('.legend-section-header').nextElementSibling;
             var checks = body.querySelectorAll('input[type=checkbox]');
-            for (var i = 0; i < checks.length; i++) {
-              if (checks[i].checked !== catEl.checked) {
-                checks[i].checked = catEl.checked;
-                checks[i].dispatchEvent(new Event('change'));
+            if (catEl.checked && defaultLayers) {
+              // When toggling ON with defaultLayers, only turn on those specific layers
+              for (var i = 0; i < checks.length; i++) {
+                var shouldBeOn = defaultLayers.indexOf(checks[i].id) >= 0;
+                if (shouldBeOn && !checks[i].checked) {
+                  checks[i].checked = true;
+                  checks[i].dispatchEvent(new Event('change'));
+                }
+                if (!shouldBeOn && checks[i].checked) {
+                  checks[i].checked = false;
+                  checks[i].dispatchEvent(new Event('change'));
+                }
+              }
+            } else {
+              // Standard: toggle all sub-layers to match category state
+              for (var i = 0; i < checks.length; i++) {
+                if (checks[i].checked !== catEl.checked) {
+                  checks[i].checked = catEl.checked;
+                  checks[i].dispatchEvent(new Event('change'));
+                }
               }
             }
           });
         }, 50);
-        var headerClass = 'legend-section-header' + (startOpen ? '' : ' collapsed');
-        var bodyClass = 'legend-section-body' + (startOpen ? '' : ' hidden');
+        // All sections collapsed by default
+        var headerClass = 'legend-section-header collapsed';
+        var bodyClass = 'legend-section-body hidden';
         var arrowId = 'arr-' + catId;
+        var catChk = catChecked ? ' checked' : '';
         setTimeout(function() {
-          var arrow = document.getElementById(arrowId);
-          if (arrow) arrow.addEventListener('click', function() {
-            var hdr = this.closest('.legend-section-header');
-            hdr.classList.toggle('collapsed');
-            hdr.nextElementSibling.classList.toggle('hidden');
+          var hdr = document.getElementById(arrowId);
+          if (!hdr) return;
+          hdr.addEventListener('click', function() {
+            var h = this.closest('.legend-section-header');
+            h.classList.toggle('collapsed');
+            h.nextElementSibling.classList.toggle('hidden');
           });
         }, 10);
         return '<div class="' + headerClass + '">' +
           '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;" onclick="event.stopPropagation();">' +
-          '<input type="checkbox" id="' + catId + '" class="legend-cat-chk" checked> ' + title + '</label>' +
-          '<span class="arrow" id="' + arrowId + '" style="cursor:pointer;">▼</span></div>' +
+          '<input type="checkbox" id="' + catId + '" class="legend-cat-chk"' + catChk + '> ' + title + '</label>' +
+          '<span class="arrow" id="' + arrowId + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:#f0f2f5;font-size:12px;font-weight:700;color:#555;line-height:1;">+</span></div>' +
           '<div class="' + bodyClass + '">' + contentHtml + '</div>';
       }
 
       div.innerHTML =
         section('cat-stations', 'Bikeshare Stations',
-          chk('lyr-alex', '<span class="legend-dot" style="background:#ef4444;"></span> Alexandria', alexLayer, true) +
-          chk('lyr-regional', '<span class="legend-dot" style="background:#22c55e;"></span> Regional', regionalLayer, true) +
-          chk('lyr-ridership', '<span class="legend-dot" style="background:#dc2626;border:2px solid #fff;"></span> Ridership (trips/dock/day)', ridershipLayer, false) +
-          '<div id="ridership-legend" style="margin-left:22px;font-size:10.5px;color:#888;display:none;">' +
-          '<span class="legend-dot" style="background:#dc2626;width:8px;height:8px;"></span>≥0.5 ' +
-          '<span class="legend-dot" style="background:#f97316;width:8px;height:8px;"></span>0.3–0.5 ' +
-          '<span class="legend-dot" style="background:#fbbf24;width:8px;height:8px;"></span>0.15–0.3 ' +
-          '<span class="legend-dot" style="background:#a3e635;width:8px;height:8px;"></span>0.05–0.15 ' +
-          '<span class="legend-dot" style="background:#94a3b8;width:8px;height:8px;"></span>&lt;0.05</div>', true) +
+          chk('lyr-alex', '<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:#ef4444;border:1px solid rgba(255,255,255,0.9);box-shadow:0 1px 4px rgba(0,0,0,0.35);"><img src="' + CABI_LOGO + '" style="width:10px;height:10px;filter:drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white);" /></span> Alexandria', alexLayer, true) +
+          chk('lyr-regional', '<span style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;background:#f7a8a8;border:1px solid rgba(255,255,255,0.9);box-shadow:0 1px 4px rgba(0,0,0,0.35);"><img src="' + CABI_LOGO + '" style="width:9px;height:9px;filter:drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white) drop-shadow(0 0 0.5px white);" /></span> Regional', regionalLayer, true) +
+          chk('lyr-ridership-tpdd', '<span class="legend-dot" style="background:#dc2626;border:2px solid #fff;"></span> Trips/dock/day', ridershipTpddLayer, false) +
+          '<div id="ridership-tpdd-legend" style="margin-left:22px;font-size:10.5px;color:#888;display:none;">' + tpddLegendHtml + '</div>' +
+          chk('lyr-ridership-total', '<span class="legend-dot" style="background:#dc2626;border:2px solid #fff;"></span> Total trips/year', ridershipTotalLayer, false) +
+          '<div id="ridership-total-legend" style="margin-left:22px;font-size:10.5px;color:#888;display:none;">' + tripLegendHtml + '</div>', true, null) +
 
         section('cat-analysis', 'Station Analysis',
           chk('lyr-newstation', '<span class="legend-dot" style="background:#dc2626;"></span> Activity Index (Gravity)', newStationLayer, false) +
@@ -1897,31 +2873,64 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
           '<span class="legend-dot" style="background:#8b5cf6;width:8px;height:8px;"></span>Med ' +
           '<span class="legend-dot" style="background:#a78bfa;width:8px;height:8px;"></span>Low ' +
           '<span class="legend-dot" style="background:#c4b5fd;width:8px;height:8px;"></span>Min</div>' +
-          '', true) +
+          '', false, null) +
 
         section('cat-dockless', 'Dockless Mobility',
-          chk('lyr-corral', '<span class="legend-dot" style="background:#0d9488;"></span> Scooter corrals', corralLayer, true) +
-          chk('lyr-equity', '<span class="legend-swatch" style="background:#f59e0b;border-radius:2px;"></span> Equity areas', equityLayer, true), true) +
+          chk('lyr-corral', '<span class="legend-dot" style="background:#0d9488;display:inline-flex;align-items:center;justify-content:center;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="8" height="8" fill="white"><circle cx="6" cy="26" r="4" stroke="white" stroke-width="1" fill="none"/><circle cx="26" cy="26" r="4" stroke="white" stroke-width="1" fill="none"/><path d="M6 26 L14 10 L14 4" stroke="white" stroke-width="2.5" stroke-linecap="round" fill="none"/><line x1="6" y1="26" x2="26" y2="26" stroke="white" stroke-width="2.5" stroke-linecap="round"/><line x1="12" y1="4" x2="16" y2="4" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg></span> Scooter corrals', corralLayer, true) +
+          chk('lyr-equity', '<span class="legend-swatch" style="background:#f59e0b;border-radius:2px;"></span> Equity areas', equityLayer, false) +
+          chk('lyr-scooter-trips', '<span class="legend-line" style="background:#6326C5;"></span> Scooter route volume', scooterTripsLayer, false) +
+          '<div id="scooter-legend" style="margin-left:22px;font-size:10.5px;color:#888;"></div>', true, null) +
 
-        section('cat-transit', 'Transit',
+        section('cat-transit', 'Transportation Network',
           chk('lyr-rail', '<span style="display:inline-block;width:14px;height:14px;background:#000;border-radius:2px;margin-right:4px;vertical-align:middle;text-align:center;line-height:14px;color:#fff;font-size:8px;font-weight:800;">M</span> Metro & VRE', railLayer, true) +
+          chk('lyr-metro-ent', '<span class="legend-dot" style="background:#6b4423;"></span> Metro entrances', metroEntrancesLayer, false) +
           chk('lyr-bike', '<span class="legend-line" style="background:#047857;"></span> Bike network', bikeLayer, false) +
           '<div style="margin-left:22px;font-size:10.5px;color:#888;">' +
           '<span class="legend-line" style="background:#047857;"></span>Off-street ' +
           '<span class="legend-line" style="background:#10b981;"></span>Lane ' +
           '<span class="legend-line" style="background:#6ee7b7;"></span>Shared</div>' +
-          '', true) +
+          chk('lyr-regional-bike', '<span class="legend-line" style="background:#047857;"></span> Regional bike network', regionalBikeLayer, false) +
+          '<div style="margin-left:22px;font-size:10.5px;color:#888;">' +
+          '<span class="legend-line" style="background:#047857;"></span>Off-street ' +
+          '<span class="legend-line" style="background:#10b981;"></span>Lane ' +
+          '<span class="legend-line" style="background:#6ee7b7;"></span>Shared</div>' +
+          chk('lyr-lts', '<span class="legend-line" style="background:#22c55e;"></span> Level of Traffic Stress', ltsLayer, false) +
+          '<div style="margin-left:22px;font-size:10.5px;color:#888;">' +
+          '<span class="legend-line" style="background:#22c55e;"></span>LTS 1 ' +
+          '<span class="legend-line" style="background:#3b82f6;"></span>LTS 2 ' +
+          '<span class="legend-line" style="background:#f97316;"></span>LTS 3 ' +
+          '<span class="legend-line" style="background:#dc2626;"></span>LTS 4</div>', true, null) +
 
         section('cat-context', 'Context Layers',
           chk('lyr-edu', '<span class="legend-dot" style="background:#2563eb;"></span> Schools' +
             ' <span class="legend-dot" style="background:#7c3aed;"></span> Universities', eduLayer, true) +
-          chk('lyr-bldg', '<span class="legend-swatch" style="background:#3b82f6;"></span> Building footprints', buildingLayer, false) +
+          chk('lyr-bldg', 'Building footprints', buildingLayer, false) +
+          '<div style="margin-left:18px;border-left:2px solid #e5e7eb;padding-left:6px;">' +
+          chk('lyr-b-mxhi', '<span class="legend-swatch" style="background:#e91e90;"></span> Mixed use (high res.)', bldgSubLayers['mixed-high'], true, buildingLayer) +
+          chk('lyr-b-mxlo', '<span class="legend-swatch" style="background:#f472b6;"></span> Mixed use', bldgSubLayers['mixed-low'], true, buildingLayer) +
+          chk('lyr-b-rshi', '<span class="legend-swatch" style="background:#2563eb;"></span> Large residential', bldgSubLayers['res-high'], true, buildingLayer) +
+          chk('lyr-b-comm', '<span class="legend-swatch" style="background:#f59e0b;"></span> Commercial', bldgSubLayers['commercial'], true, buildingLayer) +
+          chk('lyr-b-retl', '<span class="legend-swatch" style="background:#10b981;"></span> Retail', bldgSubLayers['retail'], true, buildingLayer) +
+          chk('lyr-b-hotl', '<span class="legend-swatch" style="background:#8b5cf6;"></span> Hotel', bldgSubLayers['hotel'], true, buildingLayer) +
+          chk('lyr-b-rslo', '<span class="legend-swatch" style="background:#bfdbfe;"></span> Residential', bldgSubLayers['res-low'], false, buildingLayer) +
+          chk('lyr-b-othr', '<span class="legend-swatch" style="background:#d1d5db;"></span> Other', bldgSubLayers['other'], false, buildingLayer) +
+          '</div>' +
+          chk('lyr-demand', '<span class="legend-swatch" style="background:linear-gradient(90deg,#ffffb2,#fd8d3c,#bd0026);border-radius:2px;"></span> Trip demand heatmap', demandHeatLayer, false) +
           '<div style="margin-left:22px;font-size:10.5px;color:#888;">' +
-          '<span class="legend-swatch" style="background:#d1d5db;"></span>0 ' +
-          '<span class="legend-swatch" style="background:#bfdbfe;"></span>1–2 ' +
-          '<span class="legend-swatch" style="background:#93c5fd;"></span>3–10 ' +
-          '<span class="legend-swatch" style="background:#60a5fa;"></span>11–50 ' +
-          '<span class="legend-swatch" style="background:#3b82f6;"></span>51+</div>', true) +
+          'ITE trip gen × mode share<br>' +
+          '<span class="legend-swatch" style="background:#ffffb2;"></span>Low ' +
+          '<span class="legend-swatch" style="background:#fd8d3c;"></span>Med ' +
+          '<span class="legend-swatch" style="background:#bd0026;"></span>High</div>' +
+          chk('lyr-zoning', 'Zoning', zoningLayer, false) +
+          '<div style="margin-left:18px;border-left:2px solid #e5e7eb;padding-left:6px;">' +
+          chk('lyr-z-commercial', '<span class="legend-swatch" style="background:#10b981;"></span> Commercial', zoningLayers.commercial, true, zoningLayer) +
+          chk('lyr-z-office', '<span class="legend-swatch" style="background:#0ea5e9;"></span> Office', zoningLayers.office, false, zoningLayer) +
+          chk('lyr-z-mixed', '<span class="legend-swatch" style="background:#8b5cf6;"></span> Mixed Use', zoningLayers.mixed, true, zoningLayer) +
+          chk('lyr-z-highdensity', '<span class="legend-swatch" style="background:#f472b6;"></span> High Density Res.', zoningLayers.highdensity, true, zoningLayer) +
+          chk('lyr-z-meddensity', '<span class="legend-swatch" style="background:#c084fc;"></span> Med Density Res.', zoningLayers.meddensity, false, zoningLayer) +
+          chk('lyr-z-cdd', '<span class="legend-swatch" style="background:#f97316;"></span> Coord. Dev. Dist.', zoningLayers.cdd, false, zoningLayer) +
+          chk('lyr-z-waterfront', '<span class="legend-swatch" style="background:#06b6d4;"></span> Waterfront', zoningLayers.waterfront, true, zoningLayer) +
+          '</div>', true, null) +
 
         section('cat-demographics', 'Demographics',
           chk('lyr-pop', '<span class="legend-swatch" style="background:#fbbf24;"></span> Population density', popDensityLayer, false) +
@@ -1939,35 +2948,78 @@ fetch('https://gbfs.lyft.com/gbfs/2.3/dca-cabi/en/station_information.json')
           '<span class="legend-swatch" style="background:#fb923c;"></span>101–250 ' +
           '<span class="legend-swatch" style="background:#f97316;"></span>251–500 ' +
           '<span class="legend-swatch" style="background:#ea580c;"></span>501–1k ' +
-          '<span class="legend-swatch" style="background:#c2410c;"></span>1k+</div>', true) +
+          '<span class="legend-swatch" style="background:#c2410c;"></span>1k+</div>', false, null) +
 
-        section('cat-zoning', 'Zoning',
-          chk('lyr-z-commercial', '<span class="legend-swatch" style="background:#10b981;"></span> Commercial', zoningLayers.commercial, true) +
-          chk('lyr-z-office', '<span class="legend-swatch" style="background:#0ea5e9;"></span> Office', zoningLayers.office, false) +
-          chk('lyr-z-mixed', '<span class="legend-swatch" style="background:#8b5cf6;"></span> Mixed Use', zoningLayers.mixed, true) +
-          chk('lyr-z-highdensity', '<span class="legend-swatch" style="background:#f472b6;"></span> High Density Res.', zoningLayers.highdensity, true) +
-          chk('lyr-z-meddensity', '<span class="legend-swatch" style="background:#c084fc;"></span> Med Density Res.', zoningLayers.meddensity, false) +
-          chk('lyr-z-cdd', '<span class="legend-swatch" style="background:#f97316;"></span> Coord. Dev. Dist.', zoningLayers.cdd, false) +
-          chk('lyr-z-waterfront', '<span class="legend-swatch" style="background:#06b6d4;"></span> Waterfront', zoningLayers.waterfront, false), true) +
+        '';
 
-        '<div style="padding:6px 14px 10px;font-size:10px;color:#aaa;border-top:1px solid #eee;">Source: City of Alexandria Open Data · Census LEHD LODES 2022 · CaBi GBFS + Trip Data (Jan–Dec 2025)</div>';
+      // Update +/− button text when sections expand/collapse
+      setTimeout(function() {
+        var arrows = div.querySelectorAll('.arrow');
+        for (var a = 0; a < arrows.length; a++) {
+          (function(arrow) {
+            var observer = new MutationObserver(function() {
+              var hdr = arrow.closest('.legend-section-header');
+              arrow.textContent = hdr.classList.contains('collapsed') ? '+' : '−';
+            });
+            observer.observe(arrow.closest('.legend-section-header'), { attributes: true, attributeFilter: ['class'] });
+          })(arrows[a]);
+        }
+      }, 20);
 
       // Toggle ridership sub-legend visibility
       setTimeout(function() {
-        var rChk = document.getElementById('lyr-ridership');
-        if (rChk) rChk.addEventListener('change', function() {
-          var sub = document.getElementById('ridership-legend');
+        var tpddChk = document.getElementById('lyr-ridership-tpdd');
+        if (tpddChk) tpddChk.addEventListener('change', function() {
+          var sub = document.getElementById('ridership-tpdd-legend');
+          if (sub) sub.style.display = this.checked ? 'block' : 'none';
+        });
+        var totalChk = document.getElementById('lyr-ridership-total');
+        if (totalChk) totalChk.addEventListener('change', function() {
+          var sub = document.getElementById('ridership-total-legend');
           if (sub) sub.style.display = this.checked ? 'block' : 'none';
         });
       }, 50);
 
       return div;
     };
+
+    // ── Legend toggle button ──
+    // NB: added to the map BEFORE the legend panel. Leaflet inserts each new
+    // bottom-corner control above the previous one, so adding the button
+    // first pins it to the corner and the panel opens above it — the button
+    // no longer jumps when the panel toggles.
+    var legendToggle = L.control({ position: 'bottomleft' });
+    legendToggle.onAdd = function() {
+      var btn = L.DomUtil.create('div');
+      btn.innerHTML = '<div style="background:white;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.15);padding:6px 10px;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#1a1a2e;user-select:none;" id="legend-toggle-btn">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg> Layers</div>';
+      L.DomEvent.disableClickPropagation(btn);
+      setTimeout(function() {
+        var toggle = document.getElementById('legend-toggle-btn');
+        if (!toggle) return;
+        function syncLayersBtn() {
+          var panel = document.getElementById('legend-panel');
+          var open = panel && panel.style.display !== 'none';
+          toggle.style.background = open ? '#1a1a2e' : 'white';
+          toggle.style.color = open ? 'white' : '#1a1a2e';
+        }
+        toggle.addEventListener('click', function() {
+          var panel = document.getElementById('legend-panel');
+          if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+          syncLayersBtn();
+        });
+        syncLayersBtn();
+      }, 10);
+      return btn;
+    };
+    legendToggle.addTo(map);
     legend.addTo(map);
   })
   .catch(function(err) {
     console.error('Error loading GBFS data: ' + err.message);
+    sourceReady('stations');  // fail open — the old counter hung at 6/7 on a GBFS outage
   });
 </script>
+
 </body>
 </html>
